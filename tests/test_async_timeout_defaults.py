@@ -1,58 +1,61 @@
-"""SWE-AF's reasoner and agent timeouts must fit a feature-level build.
-
-``plan`` and ``execute`` each run a whole phase inside one reasoner call, so the
-AgentField SDK's 2-hour default watchdog killed builds that were still making
-progress. These tests pin the node-level defaults and the env-var override
-path.
-"""
+"""Keep longer build timeouts opt-in at the node and request levels."""
 
 from __future__ import annotations
+
+import subprocess
+import sys
 
 import pytest
 
 from swe_af.execution.schemas import BuildConfig, ExecutionConfig
-from swe_af.runtime.async_config import TWELVE_HOURS, SweAsyncConfig
 
 
-def test_reasoner_budget_defaults_to_twelve_hours():
-    config = SweAsyncConfig()
+@pytest.mark.parametrize(
+    ("default_timeout", "max_timeout"), [(7200, 21600), (43200, 43200)]
+)
+def test_python_nodes_use_sdk_timeout_settings(monkeypatch, default_timeout, max_timeout):
+    default_var = "AGENTFIELD_ASYNC_DEFAULT_EXECUTION_TIMEOUT"
+    max_var = "AGENTFIELD_ASYNC_MAX_EXECUTION_TIMEOUT"
+    if default_timeout == 7200:
+        monkeypatch.delenv(default_var, raising=False)
+        monkeypatch.delenv(max_var, raising=False)
+    else:
+        monkeypatch.setenv(default_var, str(default_timeout))
+        monkeypatch.setenv(max_var, str(max_timeout))
 
-    assert config.default_execution_timeout == TWELVE_HOURS
-    assert config.max_execution_timeout >= config.default_execution_timeout
-    # Sanity: the SDK default (2h) is the bug this config fixes.
-    assert config.default_execution_timeout > 7200
+    # Each node reads its environment when first imported.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from unittest.mock import patch
 
+with patch("dotenv.load_dotenv"):
+    from swe_af.app import app as planner
+    from swe_af.fast.app import app as fast
 
-def test_environment_overrides_both_values(monkeypatch):
-    monkeypatch.setenv("AGENTFIELD_ASYNC_MAX_EXECUTION_TIMEOUT", "3600")
-    monkeypatch.setenv("AGENTFIELD_ASYNC_DEFAULT_EXECUTION_TIMEOUT", "1800")
-
-    config = SweAsyncConfig.from_environment()
-
-    assert config.max_execution_timeout == 3600
-    assert config.default_execution_timeout == 1800
-
-
-def test_lowered_max_also_bounds_the_default(monkeypatch):
-    """A deployment that only sets MAX should not keep a 12h default."""
-    monkeypatch.setenv("AGENTFIELD_ASYNC_MAX_EXECUTION_TIMEOUT", "7200")
-    monkeypatch.delenv("AGENTFIELD_ASYNC_DEFAULT_EXECUTION_TIMEOUT", raising=False)
-
-    config = SweAsyncConfig.from_environment()
-
-    assert config.max_execution_timeout == 7200
-    assert config.default_execution_timeout == 7200
-
-
-def test_both_nodes_install_the_swe_async_defaults():
-    import swe_af.app as planner_app
-    import swe_af.fast.app as fast_app
-
-    assert isinstance(planner_app.app.async_config, SweAsyncConfig)
-    assert isinstance(fast_app.app.async_config, SweAsyncConfig)
+default_timeout, max_timeout = map(int, sys.argv[1:])
+for node in (planner, fast):
+    assert node.async_config.default_execution_timeout == default_timeout, node.node_id
+    assert node.async_config.max_execution_timeout == max_timeout, node.node_id
+""",
+            str(default_timeout),
+            str(max_timeout),
+        ],
+        check=True,
+        timeout=60,
+    )
 
 
 @pytest.mark.parametrize("config_cls", [BuildConfig, ExecutionConfig])
-def test_agent_timeout_covers_observed_agent_runtime(config_cls):
-    """A measured QA call ran 3087s; the old 2700s cap killed it."""
-    assert config_cls().agent_timeout_seconds >= 3600
+def test_per_agent_timeout_can_be_raised_per_request(config_cls):
+    assert config_cls().agent_timeout_seconds == 2700
+    assert config_cls(agent_timeout_seconds=3600).agent_timeout_seconds == 3600
+
+
+def test_build_forwards_per_agent_timeout_to_execution():
+    build = BuildConfig(agent_timeout_seconds=3600)
+    execution = ExecutionConfig(**build.to_execution_config_dict())
+    assert execution.agent_timeout_seconds == 3600

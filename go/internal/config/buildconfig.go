@@ -83,7 +83,7 @@ func defaultBuildConfig() BuildConfig {
 		CIWaitSeconds:              1500,
 		CIPollSeconds:              30,
 		CIStartupGraceSeconds:      30,
-		AgentTimeoutSeconds:        3600,
+		AgentTimeoutSeconds:        2700,
 		MaxAdvisorInvocations:      2,
 		EnableIssueAdvisor:         true,
 		EnableLearning:             false,

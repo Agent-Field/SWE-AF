@@ -404,7 +404,7 @@ func TestBuildConfig_Defaults(t *testing.T) {
 		"ci_wait_seconds=1500":              cfg.CIWaitSeconds == 1500,
 		"ci_poll_seconds=30":                cfg.CIPollSeconds == 30,
 		"ci_startup_grace_seconds=30":       cfg.CIStartupGraceSeconds == 30,
-		"agent_timeout_seconds=3600":        cfg.AgentTimeoutSeconds == 3600,
+		"agent_timeout_seconds=2700":        cfg.AgentTimeoutSeconds == 2700,
 		"approval_expires_in_hours=72":      cfg.ApprovalExpiresInHours == 72,
 		"max_retries_per_issue=2":           cfg.MaxRetriesPerIssue == 2,
 		"git_init_max_retries=3":            cfg.GitInitMaxRetries == 3,
@@ -636,8 +636,9 @@ func TestBuildConfig_RepoNormalization(t *testing.T) {
 func TestBuildConfig_ToExecutionConfigDictRoundtrip(t *testing.T) {
 	clearProviderEnv(t)
 	cfg := mustLoadBuild(t, map[string]any{
-		"runtime": "open_code",
-		"models":  map[string]any{"coder": "deepseek/deepseek-chat"},
+		"runtime":               "open_code",
+		"models":                map[string]any{"coder": "deepseek/deepseek-chat"},
+		"agent_timeout_seconds": 3600,
 	})
 	d := cfg.ToExecutionConfigDict()
 	if d["runtime"] != "open_code" {
@@ -660,6 +661,9 @@ func TestBuildConfig_ToExecutionConfigDictRoundtrip(t *testing.T) {
 	if execCfg.MaxRetriesPerIssue != 2 {
 		t.Errorf("exec max_retries_per_issue = %d, want 2", execCfg.MaxRetriesPerIssue)
 	}
+	if execCfg.AgentTimeoutSeconds != 3600 {
+		t.Errorf("exec agent_timeout_seconds = %d, want 3600", execCfg.AgentTimeoutSeconds)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -678,6 +682,9 @@ func mustLoadExec(t *testing.T, raw map[string]any) *ExecutionConfig {
 func TestExecutionConfig_DefaultResolution(t *testing.T) {
 	clearProviderEnv(t)
 	cfg := mustLoadExec(t, nil)
+	if cfg.AgentTimeoutSeconds != 2700 {
+		t.Errorf("agent_timeout_seconds = %d, want 2700", cfg.AgentTimeoutSeconds)
+	}
 	if cfg.Runtime != "claude_code" {
 		t.Errorf("runtime = %q", cfg.Runtime)
 	}
