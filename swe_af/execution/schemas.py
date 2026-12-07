@@ -232,6 +232,8 @@ class SplitIssueSpec(BaseModel):
     files_to_create: list[str] = []
     files_to_modify: list[str] = []
     parent_issue_name: str = ""
+    # Optional; inherits the parent issue's guidance when omitted.
+    guidance: dict[str, Any] | None = None
 
     @field_validator(
         "acceptance_criteria", "depends_on", "provides",
@@ -620,6 +622,16 @@ _OPENROUTER_AUTO_DEFAULT_MODEL = "openrouter/deepseek/deepseek-v4-flash-0731"
 # so this is the existing gateway default with the prefix swapped.
 _INFRON_AUTO_DEFAULT_MODEL = "infron/deepseek/deepseek-v4-flash-0731"
 
+# Default model for the auto-selected Runcrate path (see _runcrate_only_env).
+# Runcrate is OpenAI-compatible and serves open-weight models under their
+# Hugging Face <organization>/<model> ids, behind the runcrate/ prefix.
+_RUNCRATE_AUTO_DEFAULT_MODEL = "runcrate/deepseek-ai/DeepSeek-V4.1-Flash"
+
+# Default model for the auto-selected Cheaper Inference path (see
+# _cheaperinference_only_env). Cheaper Inference is OpenAI-compatible and serves
+# bare model ids, so the auto default is the provider prefix plus a bare id.
+_CHEAPERINFERENCE_AUTO_DEFAULT_MODEL = "cheaperinference/gpt-5.4-mini"
+
 _RUNTIME_BASE_MODELS: dict[str, dict[str, str]] = {
     "aforge": {
         **{field: _OPENROUTER_AUTO_DEFAULT_MODEL for field in ALL_MODEL_FIELDS},
@@ -707,13 +719,59 @@ def _infron_only_env() -> bool:
     return bool(os.getenv("INFRON_API_KEY", "").strip())
 
 
+def _runcrate_only_env() -> bool:
+    """Whether the deployer implicitly chose the Runcrate runtime.
+
+    Mirrors ``_infron_only_env`` for the ``RUNCRATE_API_KEY`` gateway: no
+    explicit ``SWE_DEFAULT_RUNTIME``, no Anthropic key, no other gateway key,
+    but a ``RUNCRATE_API_KEY``. A gateway key that was already honored before
+    Runcrate existed keeps precedence, so adding a Runcrate key never silently
+    reroutes an existing deployment; to move traffic over, drop the other key
+    or set ``SWE_DEFAULT_MODEL=runcrate/...`` explicitly.
+    """
+    if os.getenv("SWE_DEFAULT_RUNTIME", "").strip():
+        return False
+    if os.getenv("ANTHROPIC_API_KEY", "").strip():
+        return False
+    if os.getenv("OPENROUTER_API_KEY", "").strip():
+        return False
+    if os.getenv("INFRON_API_KEY", "").strip():
+        return False
+    return bool(os.getenv("RUNCRATE_API_KEY", "").strip())
+
+
+def _cheaperinference_only_env() -> bool:
+    """Whether the deployer implicitly chose the Cheaper Inference runtime.
+
+    Mirrors ``_infron_only_env`` for the ``CHEAPERINFERENCE_API_KEY`` gateway: no
+    explicit ``SWE_DEFAULT_RUNTIME``, no Anthropic key, no other gateway key, but
+    a ``CHEAPERINFERENCE_API_KEY``. A gateway key that was already honored before
+    Cheaper Inference existed keeps precedence, so adding a Cheaper Inference key
+    never silently reroutes an existing deployment — to move traffic over, drop
+    the other key or set ``SWE_DEFAULT_MODEL=cheaperinference/...`` explicitly.
+    """
+    if os.getenv("SWE_DEFAULT_RUNTIME", "").strip():
+        return False
+    if os.getenv("ANTHROPIC_API_KEY", "").strip():
+        return False
+    if os.getenv("OPENROUTER_API_KEY", "").strip():
+        return False
+    if os.getenv("INFRON_API_KEY", "").strip():
+        return False
+    if os.getenv("RUNCRATE_API_KEY", "").strip():
+        return False
+    return bool(os.getenv("CHEAPERINFERENCE_API_KEY", "").strip())
+
+
 def _default_runtime() -> Literal["aforge", "claude_code", "open_code", "codex", "command_code"]:
     """Default runtime, honoring the ``SWE_DEFAULT_RUNTIME`` env var.
 
     Lets the deployer pick the runtime without every caller having to pass
     a config. When ``SWE_DEFAULT_RUNTIME`` is unset, auto-selects ``aforge``
-    with an OpenRouter key, ``open_code`` with only an Infron key, otherwise
-    ``claude_code`` (see ``_openrouter_only_env`` and ``_infron_only_env``).
+    with an OpenRouter key, ``open_code`` with only an Infron, Runcrate or
+    Cheaper Inference key, otherwise ``claude_code`` (see
+    ``_openrouter_only_env``, ``_infron_only_env``, ``_runcrate_only_env`` and
+    ``_cheaperinference_only_env``).
     Logs and falls back to ``claude_code`` when the env value is invalid.
     """
     value = os.getenv("SWE_DEFAULT_RUNTIME", "").strip()
@@ -721,6 +779,10 @@ def _default_runtime() -> Literal["aforge", "claude_code", "open_code", "codex",
         if _openrouter_only_env():
             return "aforge"
         if _infron_only_env():
+            return "open_code"
+        if _runcrate_only_env():
+            return "open_code"
+        if _cheaperinference_only_env():
             return "open_code"
         return "claude_code"
     if value in RUNTIME_VALUES:
@@ -948,6 +1010,13 @@ def resolve_runtime_models(
     elif runtime == "open_code" and _infron_only_env():
         # Same rule for the Infron gateway (see _infron_only_env).
         base = {field: _INFRON_AUTO_DEFAULT_MODEL for field in base}
+    elif runtime == "open_code" and _runcrate_only_env():
+        # Same rule for the Runcrate gateway (see _runcrate_only_env).
+        base = {field: _RUNCRATE_AUTO_DEFAULT_MODEL for field in base}
+    elif runtime == "open_code" and _cheaperinference_only_env():
+        # Same rule for the Cheaper Inference gateway (see
+        # _cheaperinference_only_env).
+        base = {field: _CHEAPERINFERENCE_AUTO_DEFAULT_MODEL for field in base}
     resolved: dict[str, str] = {field: base[field] for field in field_names}
 
     env_default = _default_model_from_env(runtime)
@@ -1037,6 +1106,10 @@ class BuildConfig(BaseModel):
         False  # Cross-issue shared memory (conventions, failure patterns, bug patterns)
     )
     max_concurrent_issues: int = 3  # max parallel issues per level (0 = unlimited)
+    # Issue writers are full agent runs (one provider CLI subprocess each), so
+    # their fan-out is capped independently of the DAG's per-level concurrency.
+    # 0 = unlimited (the historical behaviour).
+    max_concurrent_issue_writers: int = 4
     level_failure_abort_threshold: float = (
         0.8  # abort DAG when >= this fraction of a level fails
     )
@@ -1144,6 +1217,7 @@ class BuildConfig(BaseModel):
             "enable_issue_advisor": self.enable_issue_advisor,
             "enable_learning": self.enable_learning,
             "max_concurrent_issues": self.max_concurrent_issues,
+            "max_concurrent_issue_writers": self.max_concurrent_issue_writers,
             "level_failure_abort_threshold": self.level_failure_abort_threshold,
             "check_ci": self.check_ci,
             "max_ci_fix_cycles": self.max_ci_fix_cycles,
@@ -1313,6 +1387,7 @@ class ExecutionConfig(BaseModel):
     enable_issue_advisor: bool = True
     enable_learning: bool = False
     max_concurrent_issues: int = 3  # max parallel issues per level (0 = unlimited)
+    max_concurrent_issue_writers: int = 4  # writer agent processes (0 = unlimited)
     level_failure_abort_threshold: float = (
         0.8  # abort DAG when >= this fraction of a level fails
     )
