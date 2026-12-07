@@ -404,7 +404,7 @@ func TestBuildConfig_Defaults(t *testing.T) {
 		"ci_wait_seconds=1500":              cfg.CIWaitSeconds == 1500,
 		"ci_poll_seconds=30":                cfg.CIPollSeconds == 30,
 		"ci_startup_grace_seconds=30":       cfg.CIStartupGraceSeconds == 30,
-		"agent_timeout_seconds=2700":        cfg.AgentTimeoutSeconds == 2700,
+		"agent_timeout_seconds=3600":        cfg.AgentTimeoutSeconds == 3600,
 		"approval_expires_in_hours=72":      cfg.ApprovalExpiresInHours == 72,
 		"max_retries_per_issue=2":           cfg.MaxRetriesPerIssue == 2,
 		"git_init_max_retries=3":            cfg.GitInitMaxRetries == 3,

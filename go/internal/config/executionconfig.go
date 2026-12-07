@@ -48,7 +48,7 @@ func defaultExecutionConfig() ExecutionConfig {
 		AgentMaxTurns:              DefaultAgentMaxTurns,
 		DeterministicGit:           true,
 		PermissionMode:             "",
-		AgentTimeoutSeconds:        2700,
+		AgentTimeoutSeconds:        3600,
 		MaxAdvisorInvocations:      2,
 		EnableIssueAdvisor:         true,
 		EnableLearning:             false,
