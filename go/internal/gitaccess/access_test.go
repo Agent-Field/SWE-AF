@@ -277,7 +277,7 @@ func TestSealedEnvironmentHasNoCredential(t *testing.T) {
 	}
 }
 
-// Ended-run markers are pruned once older than a day, so a node that serves
+// Ended-run markers are pruned once older than endedScopeKeep (a week), so a node that serves
 // many runs does not keep one entry per run forever.
 func TestEndedScopesArePruned(t *testing.T) {
 	start := time.Now()

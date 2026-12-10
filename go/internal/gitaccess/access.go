@@ -38,11 +38,14 @@ var scopes sync.Map
 // starting after cancellation must fail, rather than inherit a shared token.
 // Explicit access on a later factory step may reopen the same execution scope.
 // Each marker holds the time its run ended; markers older than endedScopeKeep
-// are dropped when another run ends, so a long-lived node does not grow.
+// are dropped when another run ends, so a long-lived node does not grow. The
+// window is far longer than any execution can stay queued, so a late child of
+// an ended run still fails closed rather than falling back to standalone mode.
 var endedScopes sync.Map
 
-const endedScopeKeep = 24 * time.Hour
+const endedScopeKeep = 7 * 24 * time.Hour
 
+// nowFn is a seam for tests, which replace it without running in parallel.
 var nowFn = time.Now
 
 func markEnded(id string) {
