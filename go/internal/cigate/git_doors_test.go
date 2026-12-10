@@ -76,3 +76,19 @@ func TestDoorCIRefusalSurfacesSentence(t *testing.T) {
 		t.Fatalf("watch refusal: %v", result)
 	}
 }
+
+// In a door run a failed log fetch hands the fixer nothing, never the error.
+func TestDoorFailedLogFetchIsNotALog(t *testing.T) {
+	orig := execCommand
+	t.Cleanup(func() { execCommand = orig })
+	execCommand = func(context.Context, []string, string) commandResult {
+		return commandResult{Stderr: "GitHub door: HTTP 502 redirect refused", ReturnCode: 1}
+	}
+	a := &gitaccess.Access{GitURL: "http://door/git/1/github.com/", APIURL: "http://door/api/1", Repo: "o/r", Username: "x-access-token", Password: "p"}
+	if got := fetchFailedLogs(gitaccess.With(context.Background(), a), "/repo", "42"); got != "" {
+		t.Fatalf("door error passed off as a log: %q", got)
+	}
+	if got := fetchFailedLogs(context.Background(), "/repo", "42"); got == "" {
+		t.Fatal("standalone fetch no longer shows gh's error")
+	}
+}

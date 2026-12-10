@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Agent-Field/agentfield/sdk/go/agent"
 )
@@ -36,7 +37,25 @@ var scopes sync.Map
 // Retain only mode markers after cleanup, never credentials. A queued child
 // starting after cancellation must fail, rather than inherit a shared token.
 // Explicit access on a later factory step may reopen the same execution scope.
+// Each marker holds the time its run ended; markers older than endedScopeKeep
+// are dropped when another run ends, so a long-lived node does not grow.
 var endedScopes sync.Map
+
+const endedScopeKeep = 24 * time.Hour
+
+var nowFn = time.Now
+
+func markEnded(id string) {
+	now := nowFn()
+	endedScopes.Range(func(k, v any) bool {
+		if at, ok := v.(time.Time); ok && now.Sub(at) > endedScopeKeep {
+			endedScopes.CompareAndDelete(k, v)
+		}
+		return true
+	})
+	endedScopes.Store(id, now)
+}
+
 var executionContextFrom = agent.ExecutionContextFrom
 
 func scope(ctx context.Context) string {
@@ -168,7 +187,7 @@ func Enter(ctx context.Context, input map[string]any) (context.Context, map[stri
 				return ctx, nil, cleanup, errors.New("git_access conflicts with the active run's doors")
 			}
 		} else {
-			cleanup = func() { endedScopes.Store(id, struct{}{}); scopes.CompareAndDelete(id, a) }
+			cleanup = func() { markEnded(id); scopes.CompareAndDelete(id, a) }
 		}
 		endedScopes.Delete(id)
 	}
@@ -197,8 +216,37 @@ func StripTokens(env []string) []string {
 	return out
 }
 
-// Environment returns the original slice unchanged outside door mode.
+type pushKey struct{}
+
+// WithPush marks work that must fetch and push through the job's git door
+// itself: the CI fixer and PR resolver agents. Everything else runs Sealed.
+func WithPush(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pushKey{}, true)
+}
+
+// CanPush says whether WithPush marked this work.
+func CanPush(ctx context.Context) bool {
+	v, _ := ctx.Value(pushKey{}).(bool)
+	return v
+}
+
+// Environment returns the original slice unchanged outside door mode. In door
+// mode it routes github.com through the job's git door and answers git's
+// credential request for that door only.
 func Environment(ctx context.Context, env []string) []string {
+	return environment(ctx, env, true)
+}
+
+// Sealed is Environment without the job's credential, for processes that never
+// talk to GitHub: the repository's own build, test and criteria commands, and
+// agents that do not push. Shared tokens are still removed, github.com still
+// points at the door and no helper answers, so a stray git call fails closed.
+// Outside door mode it returns the original slice unchanged.
+func Sealed(ctx context.Context, env []string) []string {
+	return environment(ctx, env, false)
+}
+
+func environment(ctx context.Context, env []string, credential bool) []string {
 	a := From(ctx)
 	if a == nil {
 		return env
@@ -207,6 +255,9 @@ func Environment(ctx context.Context, env []string) []string {
 	keys := []string{}
 	for _, e := range StripTokens(env) {
 		k, v, ok := strings.Cut(e, "=")
+		if ok && strings.HasPrefix(k, "SWE_GIT_") && k != "SWE_GIT_HARNESS_BINARY" {
+			continue
+		}
 		if ok {
 			if _, exists := m[k]; !exists {
 				keys = append(keys, k)
@@ -228,7 +279,11 @@ func Environment(ctx context.Context, env []string) []string {
 	// Reset existing helpers and headers: a container's shared credentials must
 	// never authenticate this job. The helper only answers for this door/path.
 	helper := `!f() { test "$1" = get || exit 0; protocol= host= path=; while IFS= read -r line; do case "$line" in protocol=*) protocol=${line#protocol=};; host=*) host=${line#host=};; path=*) path=${line#path=};; esac; done; test "$protocol://$host/" = "$SWE_GIT_ORIGIN" || exit 0; case "$path" in "$SWE_GIT_PATH"*) printf 'username=%s\npassword=%s\n' "$SWE_GIT_USERNAME" "$SWE_GIT_PASSWORD";; esac; }; f`
-	settings := [][2]string{{"url." + a.GitURL + ".insteadOf", "https://github.com/"}, {"credential.helper", ""}, {"credential.helper", helper}, {"credential.useHttpPath", "true"}, {"http.extraHeader", ""}, {"http.followRedirects", "false"}}
+	settings := [][2]string{{"url." + a.GitURL + ".insteadOf", "https://github.com/"}, {"credential.helper", ""}}
+	if credential {
+		settings = append(settings, [2]string{"credential.helper", helper})
+	}
+	settings = append(settings, [2]string{"credential.useHttpPath", "true"}, [2]string{"http.extraHeader", ""}, [2]string{"http.followRedirects", "false"})
 	for _, s := range settings {
 		put(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), s[0])
 		put(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), s[1])
@@ -236,10 +291,12 @@ func Environment(ctx context.Context, env []string) []string {
 	}
 	put("GIT_CONFIG_COUNT", strconv.Itoa(n))
 	put("GIT_TERMINAL_PROMPT", "0")
-	put("SWE_GIT_ORIGIN", u.Scheme+"://"+u.Host+"/")
-	put("SWE_GIT_PATH", strings.TrimPrefix(u.Path, "/"))
-	put("SWE_GIT_USERNAME", a.Username)
-	put("SWE_GIT_PASSWORD", a.Password)
+	if credential {
+		put("SWE_GIT_ORIGIN", u.Scheme+"://"+u.Host+"/")
+		put("SWE_GIT_PATH", strings.TrimPrefix(u.Path, "/"))
+		put("SWE_GIT_USERNAME", a.Username)
+		put("SWE_GIT_PASSWORD", a.Password)
+	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, k+"="+m[k])

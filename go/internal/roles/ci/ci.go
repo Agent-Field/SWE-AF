@@ -229,13 +229,13 @@ func RunCIFixer(ctx context.Context, deps *Deps, input map[string]any) (any, err
 		Cwd:            in.RepoPath,
 	}.ToOptions()
 
-	parsed, result, hErr := harnessx.Run[schemas.CIFixResult](ctx, deps.App, taskPrompt, opts)
+	parsed, result, hErr := harnessx.Run[schemas.CIFixResult](gitaccess.WithPush(ctx), deps.App, taskPrompt, opts)
 	switch {
 	case hErr != nil:
 		if isFatal(hErr) {
 			return nil, hErr // Non-retryable — propagate immediately.
 		}
-		deps.App.Note(ctx, "CI fixer agent failed: "+hErr.Error(), "ci_fixer", "error")
+		deps.App.Note(ctx, "CI fixer agent failed: "+gitaccess.Redact(ctx, hErr.Error()), "ci_fixer", "error")
 	case result != nil && result.Parsed != nil:
 		deps.App.Note(ctx, fmt.Sprintf(
 			"CI fixer complete: fixed=%s, pushed=%s, %d file(s) changed",
@@ -339,13 +339,13 @@ func RunPRResolver(ctx context.Context, deps *Deps, input map[string]any) (any, 
 		Cwd:            in.RepoPath,
 	}.ToOptions()
 
-	parsed, result, hErr := harnessx.Run[schemas.PRResolveResult](ctx, deps.App, taskPrompt, opts)
+	parsed, result, hErr := harnessx.Run[schemas.PRResolveResult](gitaccess.WithPush(ctx), deps.App, taskPrompt, opts)
 	switch {
 	case hErr != nil:
 		if isFatal(hErr) {
 			return nil, hErr // Non-retryable — propagate immediately.
 		}
-		deps.App.Note(ctx, "PR resolver agent failed: "+hErr.Error(), "pr_resolver", "error")
+		deps.App.Note(ctx, "PR resolver agent failed: "+gitaccess.Redact(ctx, hErr.Error()), "pr_resolver", "error")
 	case result != nil && result.Parsed != nil:
 		deps.App.Note(ctx, fmt.Sprintf(
 			"PR resolver complete: fixed=%s, pushed=%s, merge_resolved=%s, "+

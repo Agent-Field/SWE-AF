@@ -46,7 +46,7 @@ type Verdict struct {
 var git = func(ctx context.Context, repo string, args ...string) (string, bool) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	if gitaccess.From(ctx) != nil {
-		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+		cmd.Env = gitaccess.Sealed(ctx, os.Environ())
 	}
 	cmd.Dir = repo
 	out, err := cmd.Output()

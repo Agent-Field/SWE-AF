@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Agent-Field/agentfield/sdk/go/agent"
 )
@@ -228,5 +229,67 @@ func TestEnterRefusesUnscopedAccess(t *testing.T) {
 	_, _, _, err := Enter(context.Background(), map[string]any{"repo_url": "https://github.com/owner/repo", "git_access": wire(fixture())})
 	if err == nil || !strings.Contains(err.Error(), "run ID") || strings.Contains(err.Error(), fixture().Password) {
 		t.Fatalf("unscoped error: %v", err)
+	}
+}
+
+// Sealed keeps the door routing and token stripping, but no helper answers and
+// no SWE_GIT_* value (inherited or new) reaches the process.
+func TestSealedEnvironmentHasNoCredential(t *testing.T) {
+	plain := []string{"PATH=/bin", "GH_TOKEN=shared"}
+	if got := Sealed(context.Background(), plain); !reflect.DeepEqual(got, plain) || &got[0] != &plain[0] {
+		t.Fatal("non-door sealed environment changed")
+	}
+	a := fixture()
+	ctx := With(context.Background(), a)
+	env := Sealed(ctx, append(os.Environ(), "GH_TOKEN=shared", "GITHUB_TOKEN=other", "SWE_GIT_PASSWORD=stale", "SWE_GIT_USERNAME=stale"))
+	m := envMap(env)
+	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN", "SWE_GIT_PASSWORD", "SWE_GIT_USERNAME", "SWE_GIT_ORIGIN", "SWE_GIT_PATH"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("%s present in a sealed environment", k)
+		}
+	}
+	for _, e := range env {
+		if strings.Contains(e, a.Password) {
+			t.Fatal("credential in a sealed environment")
+		}
+	}
+	if m["GIT_TERMINAL_PROMPT"] != "0" {
+		t.Error("sealed git may prompt")
+	}
+	routed := false
+	for k, v := range m {
+		if strings.HasPrefix(k, "GIT_CONFIG_KEY_") && v == "url."+a.GitURL+".insteadOf" {
+			routed = true
+		}
+	}
+	if !routed {
+		t.Error("sealed git no longer points github.com at the door")
+	}
+	cmd := exec.Command("git", "credential", "fill")
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader("url=" + a.GitURL + "owner/repo.git\n\n")
+	out, _ := cmd.CombinedOutput()
+	if strings.Contains(string(out), "password=") {
+		t.Fatal("a sealed git received a credential")
+	}
+	if CanPush(ctx) || !CanPush(WithPush(ctx)) {
+		t.Fatal("WithPush marker wrong")
+	}
+}
+
+// Ended-run markers are pruned once older than a day, so a node that serves
+// many runs does not keep one entry per run forever.
+func TestEndedScopesArePruned(t *testing.T) {
+	start := time.Now()
+	nowFn = func() time.Time { return start }
+	t.Cleanup(func() { nowFn = time.Now; endedScopes.Delete("old-run"); endedScopes.Delete("new-run") })
+	markEnded("old-run")
+	nowFn = func() time.Time { return start.Add(endedScopeKeep + time.Minute) }
+	markEnded("new-run")
+	if _, ok := endedScopes.Load("old-run"); ok {
+		t.Fatal("an ended run older than a day was kept")
+	}
+	if _, ok := endedScopes.Load("new-run"); !ok {
+		t.Fatal("the run that just ended lost its marker")
 	}
 }

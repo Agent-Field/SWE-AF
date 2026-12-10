@@ -85,7 +85,7 @@ var runCommand = func(ctx context.Context, dir string, argv []string) (int, stri
 	cmd.Dir = dir
 	// CI=1 keeps test runners (jest, vitest) out of watch mode.
 	cmd.Env = append(os.Environ(), "CI=1")
-	cmd.Env = gitaccess.Environment(ctx, cmd.Env)
+	cmd.Env = gitaccess.Sealed(ctx, cmd.Env)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -225,7 +225,7 @@ func (o Outcome) Fold(verification map[string]any, where string) {
 func changedSince(ctx context.Context, repo, base string) bool {
 	cmd := exec.CommandContext(ctx, "git", "diff", "--quiet", base, "--")
 	if gitaccess.From(ctx) != nil {
-		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+		cmd.Env = gitaccess.Sealed(ctx, os.Environ())
 	}
 	cmd.Dir = repo
 	return cmd.Run() != nil
@@ -242,7 +242,7 @@ func failsAtBase(ctx context.Context, repo, base string, c Command) bool {
 	wt := filepath.Join(dir, "base")
 	add := exec.CommandContext(ctx, "git", "worktree", "add", "--detach", "--force", wt, base)
 	if gitaccess.From(ctx) != nil {
-		add.Env = gitaccess.Environment(ctx, os.Environ())
+		add.Env = gitaccess.Sealed(ctx, os.Environ())
 	}
 	add.Dir = repo
 	if err := add.Run(); err != nil {
@@ -252,13 +252,13 @@ func failsAtBase(ctx context.Context, repo, base string, c Command) bool {
 		rm := exec.Command("git", "worktree", "remove", "--force", wt)
 		rm.Dir = repo
 		if gitaccess.From(ctx) != nil {
-			rm.Env = gitaccess.Environment(ctx, os.Environ())
+			rm.Env = gitaccess.Sealed(ctx, os.Environ())
 		}
 		_ = rm.Run()
 		prune := exec.Command("git", "worktree", "prune")
 		prune.Dir = repo
 		if gitaccess.From(ctx) != nil {
-			prune.Env = gitaccess.Environment(ctx, os.Environ())
+			prune.Env = gitaccess.Sealed(ctx, os.Environ())
 		}
 		_ = prune.Run()
 	}()

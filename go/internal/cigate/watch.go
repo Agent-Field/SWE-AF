@@ -224,7 +224,9 @@ func fetchFailedLogs(ctx context.Context, repoPath, runID string) string {
 	}
 	proc := execCommand(ctx, []string{"gh", "run", "view", runID, "--log-failed"}, repoPath)
 	body := proc.Stdout
-	if proc.ReturnCode != 0 && body == "" {
+	// A door run's refusal is not a log: hand the fixer nothing, and its prompt
+	// says no log was captured, rather than an error passed off as CI output.
+	if proc.ReturnCode != 0 && body == "" && gitaccess.From(ctx) == nil {
 		body = proc.Stderr
 	}
 	return tail(body, logTailChars)

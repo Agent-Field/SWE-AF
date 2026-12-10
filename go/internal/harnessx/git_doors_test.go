@@ -52,7 +52,7 @@ printf '%s\n' "$SWE_GIT_PASSWORD"
 			defer wg.Done()
 			a := &gitaccess.Access{GitURL: "http://door/git/" + id + "/github.com/", APIURL: "http://door/api/" + id, Repo: "o/r", Username: "x-access-token", Password: "job-" + id}
 			base := harness.Options{Provider: "codeaf", BinPath: real, Env: map[string]string{"GH_TOKEN": "override-shared", "GITHUB_TOKEN": "override-other", "KEEP": "yes"}}
-			opts, cleanup, err := doorHarness(gitaccess.With(context.Background(), a), base)
+			opts, cleanup, err := doorHarness(gitaccess.WithPush(gitaccess.With(context.Background(), a)), base)
 			if err != nil {
 				t.Error(err)
 				return
@@ -125,5 +125,41 @@ func TestDoorHarnessHonorsSDKBinaryPinsWithoutProbing(t *testing.T) {
 	defer cleanupLegacy()
 	if opts.Env["SWE_GIT_HARNESS_BINARY"] != binary || opts.Provider != "aforge" {
 		t.Fatal("legacy aforge binary pin lost")
+	}
+}
+
+// An agent that does not push (every role but the CI fixer and PR resolver)
+// starts with neither the shared tokens nor the job's credential.
+func TestDoorHarnessWithoutPushIsSealed(t *testing.T) {
+	t.Setenv("GH_TOKEN", "shared-token")
+	dir := t.TempDir()
+	real := filepath.Join(dir, "codeaf")
+	probe := `#!/bin/sh
+test "${GH_TOKEN+x}" != x || exit 21
+test "${SWE_GIT_PASSWORD+x}" != x || exit 24
+test "${SWE_GIT_USERNAME+x}" != x || exit 25
+printf 'sealed\n'
+`
+	if err := os.WriteFile(real, []byte(probe), 0700); err != nil {
+		t.Fatal(err)
+	}
+	a := &gitaccess.Access{GitURL: "http://door/git/1/github.com/", APIURL: "http://door/api/1", Repo: "o/r", Username: "x-access-token", Password: "job-secret"}
+	opts, cleanup, err := doorHarness(gitaccess.With(context.Background(), a), harness.Options{Provider: "codeaf", BinPath: real})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	for k, v := range opts.Env {
+		if strings.Contains(v, a.Password) {
+			t.Fatalf("sealed agent environment carries the credential in %s", k)
+		}
+	}
+	cmd := exec.Command(opts.BinPath)
+	cmd.Env = os.Environ()
+	for k, v := range opts.Env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "sealed\n" {
+		t.Fatalf("sealed agent: %v %q", err, out)
 	}
 }

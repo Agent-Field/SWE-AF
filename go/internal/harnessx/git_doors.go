@@ -24,8 +24,14 @@ func doorHarness(ctx context.Context, opts harness.Options) (harness.Options, fu
 	for k, v := range opts.Env {
 		base = append(base, k+"="+v)
 	}
+	// Only work marked WithPush (the CI fixer and PR resolver) receives the
+	// job's credential; every other agent runs sealed and cannot use the door.
+	environment := gitaccess.Sealed
+	if gitaccess.CanPush(ctx) {
+		environment = gitaccess.Environment
+	}
 	env := map[string]string{}
-	for _, e := range gitaccess.Environment(ctx, base) {
+	for _, e := range environment(ctx, base) {
 		k, v, _ := strings.Cut(e, "=")
 		env[k] = v
 	}

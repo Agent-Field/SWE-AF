@@ -32,7 +32,7 @@ import (
 var gitOut = func(ctx context.Context, dir string, args ...string) (string, bool) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	if gitaccess.From(ctx) != nil {
-		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+		cmd.Env = gitaccess.Sealed(ctx, os.Environ())
 	}
 	cmd.Dir = dir
 	var out bytes.Buffer
