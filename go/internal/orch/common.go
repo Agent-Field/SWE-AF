@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
 	"github.com/Agent-Field/SWE-AF/go/internal/envelope"
 	"github.com/Agent-Field/SWE-AF/go/internal/furrow"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/hitl"
 	"github.com/Agent-Field/SWE-AF/go/internal/schemas"
 )
@@ -126,7 +128,7 @@ func executionIDFromCtx(ctx context.Context) string { return executionContextFro
 // Note forwards to the App, tolerating a nil App (test convenience).
 func (d *Deps) Note(ctx context.Context, message string, tags ...string) {
 	if d != nil && d.App != nil {
-		d.App.Note(ctx, message, tags...)
+		d.App.Note(ctx, gitaccess.Redact(ctx, message), tags...)
 	}
 }
 
@@ -367,6 +369,10 @@ var runGit = func(ctx context.Context, dir string, args ...string) cmdResult {
 
 // runGH runs `gh <args...>` with an optional working directory. Tests override.
 var runGH = func(ctx context.Context, dir string, args ...string) cmdResult {
+	if gitaccess.From(ctx) != nil {
+		r := gitaccess.Command(ctx, args...)
+		return cmdResult{Stdout: r.Stdout, Stderr: r.Stderr, ExitCode: r.ExitCode}
+	}
 	return runProc(ctx, dir, "gh", args...)
 }
 
@@ -527,8 +533,13 @@ func manifestFromMap(m map[string]any) (*schemas.WorkspaceManifest, error) {
 	return &wm, nil
 }
 
+var commandContext = exec.CommandContext
+
 func runProc(ctx context.Context, dir, bin string, args ...string) cmdResult {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := commandContext(ctx, bin, args...)
+	if gitaccess.From(ctx) != nil {
+		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -544,5 +555,5 @@ func runProc(ctx context.Context, dir, bin string, args ...string) cmdResult {
 			code = -1
 		}
 	}
-	return cmdResult{Stdout: out.String(), Stderr: errb.String(), ExitCode: code}
+	return cmdResult{Stdout: gitaccess.Redact(ctx, out.String()), Stderr: gitaccess.Redact(ctx, errb.String()), ExitCode: code}
 }

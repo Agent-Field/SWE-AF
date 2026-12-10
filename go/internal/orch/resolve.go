@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/roles/ci"
 	"github.com/Agent-Field/SWE-AF/go/internal/workspace"
 )
@@ -38,6 +39,11 @@ type resolveInput struct {
 // merge, never rebase), hands the tree to run_pr_resolver, pushes, runs the CI
 // fix loop, and posts brief replies + resolves threads for addressed comments.
 func ResolveHandler(ctx context.Context, deps *Deps, input map[string]any) (any, error) {
+	ctx, input, cleanupDoors, doorErr := gitaccess.Enter(ctx, input)
+	if doorErr != nil {
+		return nil, doorErr
+	}
+	defer cleanupDoors()
 	in := resolveInput{BaseBranch: "main"}
 	if raw, err := json.Marshal(input); err == nil {
 		_ = json.Unmarshal(raw, &in)

@@ -17,8 +17,11 @@ package nochange
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // Note is the outcome a run records when it made no changes. The factory
@@ -42,6 +45,9 @@ type Verdict struct {
 // git runs one git command in repo. A package variable so tests can replace it.
 var git = func(ctx context.Context, repo string, args ...string) (string, bool) {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if gitaccess.From(ctx) != nil {
+		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	cmd.Dir = repo
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err == nil

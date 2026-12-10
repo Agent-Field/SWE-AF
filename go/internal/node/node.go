@@ -11,6 +11,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -76,6 +77,7 @@ type Node struct {
 type ReasonerMeta struct {
 	Tags        []string
 	Description string
+	InputSchema json.RawMessage
 }
 
 // RegisteredNames returns a copy of the reasoner names registered on this node,
@@ -92,6 +94,7 @@ func (n *Node) RegisteredMeta() map[string]ReasonerMeta {
 	out := make(map[string]ReasonerMeta, len(n.meta))
 	for name, m := range n.meta {
 		m.Tags = append([]string(nil), m.Tags...)
+		m.InputSchema = append(json.RawMessage(nil), m.InputSchema...)
 		out[name] = m
 	}
 	return out

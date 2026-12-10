@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Agent-Field/SWE-AF/go/internal/critcheck"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,7 +16,9 @@ import (
 	"github.com/Agent-Field/agentfield/sdk/go/agent"
 
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
+	"github.com/Agent-Field/SWE-AF/go/internal/critcheck"
 	"github.com/Agent-Field/SWE-AF/go/internal/envelope"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/hitl"
 	"github.com/Agent-Field/SWE-AF/go/internal/nochange"
 	"github.com/Agent-Field/SWE-AF/go/internal/schemas"
@@ -66,6 +67,11 @@ type buildInput struct {
 // Build is the end-to-end orchestrator: clone → plan (+ git init) → approval →
 // execute → verify/fix → finalize → PR (+ CI gate). Ports build() (app.py:490).
 func Build(ctx context.Context, deps *Deps, input map[string]any) (any, error) {
+	ctx, input, cleanupDoors, doorErr := gitaccess.Enter(ctx, input)
+	if doorErr != nil {
+		return nil, doorErr
+	}
+	defer cleanupDoors()
 	in := buildInput{ArtifactsDir: ".artifacts"}
 	if raw, err := json.Marshal(input); err == nil {
 		_ = json.Unmarshal(raw, &in)
@@ -830,7 +836,12 @@ func singleRepoPROutcome(ctx context.Context, deps *Deps, cfg *config.BuildConfi
 	if strict {
 		prInput["strict"] = true
 	}
-	prResult, perr := deps.Call(ctx, "run_github_pr", prInput, "run_github_pr")
+	// Door runs publish here: the gh-based PR role is never prompted.
+	prResult := map[string]any{}
+	var perr error
+	if gitaccess.From(ctx) == nil {
+		prResult, perr = deps.Call(ctx, "run_github_pr", prInput, "run_github_pr")
+	}
 	if perr != nil {
 		deps.Note(ctx, fmt.Sprintf("PR creation failed: %v", perr), "build", "github_pr", "error")
 		return prResults, ciGateResults, false

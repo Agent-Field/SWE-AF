@@ -7,6 +7,7 @@ package issue
 // LLM budget for coding.
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,15 +24,15 @@ func gitOpsErrf(format string, args ...any) *GitOpsError {
 	return &GitOpsError{Msg: fmt.Sprintf(format, args...)}
 }
 
-func ensureIssueReadyRepo(repoPath string) error {
+func ensureIssueReadyRepo(ctx context.Context, repoPath string) error {
 	info, err := os.Stat(repoPath)
 	if err != nil || !info.IsDir() {
 		return gitOpsErrf("repo_path does not exist or is not a directory: %s", repoPath)
 	}
-	if _, _, code := runGit(repoPath, "rev-parse", "--git-dir"); code != 0 {
+	if _, _, code := runGit(ctx, repoPath, "rev-parse", "--git-dir"); code != 0 {
 		return gitOpsErrf("repo_path is not a git repository: %s", repoPath)
 	}
-	if _, _, code := runGit(repoPath, "rev-parse", "--verify", "HEAD"); code != 0 {
+	if _, _, code := runGit(ctx, repoPath, "rev-parse", "--verify", "HEAD"); code != 0 {
 		return gitOpsErrf(
 			"repository has no commits; issue-level builds require an existing " +
 				"base commit (use the feature-level build for empty repos)",
@@ -40,8 +41,8 @@ func ensureIssueReadyRepo(repoPath string) error {
 	return nil
 }
 
-func currentBranch(repoPath string) (string, error) {
-	out, detail, code := runGit(repoPath, "rev-parse", "--abbrev-ref", "HEAD")
+func currentBranch(ctx context.Context, repoPath string) (string, error) {
+	out, detail, code := runGit(ctx, repoPath, "rev-parse", "--abbrev-ref", "HEAD")
 	if code != 0 {
 		return "", gitOpsErrf("git rev-parse --abbrev-ref HEAD failed: %s", detail)
 	}
@@ -50,37 +51,37 @@ func currentBranch(repoPath string) (string, error) {
 
 // resolveBase ports git_ops.resolve_base: (base_ref, base_sha), defaulting to
 // the caller's current branch (or literal "HEAD" when detached).
-func resolveBase(repoPath, baseBranch string) (string, string, error) {
+func resolveBase(ctx context.Context, repoPath, baseBranch string) (string, string, error) {
 	ref := baseBranch
 	if ref == "" {
 		var err error
-		if ref, err = currentBranch(repoPath); err != nil {
+		if ref, err = currentBranch(ctx, repoPath); err != nil {
 			return "", "", err
 		}
 	}
-	sha, _, code := runGit(repoPath, "rev-parse", "--verify", ref+"^{commit}")
+	sha, _, code := runGit(ctx, repoPath, "rev-parse", "--verify", ref+"^{commit}")
 	if code != 0 {
 		return "", "", gitOpsErrf("base branch/ref not found: %s", ref)
 	}
 	return ref, sha, nil
 }
 
-func isDirty(repoPath string) bool {
-	out, _, code := runGit(repoPath, "status", "--porcelain")
+func isDirty(ctx context.Context, repoPath string) bool {
+	out, _, code := runGit(ctx, repoPath, "status", "--porcelain")
 	return code == 0 && out != ""
 }
 
 // addWorktree creates an isolated worktree on a new branch off baseSHA,
 // retrying briefly because concurrent `git worktree add` calls contend on the
 // repo lock — the exact scenario a fan-out caller creates.
-func addWorktree(repoPath, worktreePath, branch, baseSHA string) error {
+func addWorktree(ctx context.Context, repoPath, worktreePath, branch, baseSHA string) error {
 	if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
 		return gitOpsErrf("mkdir for worktree failed: %v", err)
 	}
 	const attempts = 3
 	var lastDetail string
 	for attempt := 1; attempt <= attempts; attempt++ {
-		_, detail, code := runGit(repoPath, "worktree", "add", "-b", branch, worktreePath, baseSHA)
+		_, detail, code := runGit(ctx, repoPath, "worktree", "add", "-b", branch, worktreePath, baseSHA)
 		if code == 0 {
 			return nil
 		}
@@ -92,8 +93,8 @@ func addWorktree(repoPath, worktreePath, branch, baseSHA string) error {
 	return gitOpsErrf("git worktree add failed after %d attempts: %s", attempts, lastDetail)
 }
 
-func hasCommitIdentity(repoPath string) bool {
-	out, _, code := runGit(repoPath, "config", "user.email")
+func hasCommitIdentity(ctx context.Context, repoPath string) bool {
+	out, _, code := runGit(ctx, repoPath, "config", "user.email")
 	return code == 0 && out != ""
 }
 
@@ -105,16 +106,16 @@ var junkPathspecs = []string{"*__pycache__*", "*.pyc", "*.pyo"}
 
 // commitIndex commits whatever is staged. Returns the sha, or "" when the
 // index is clean. Ports git_ops._commit_index.
-func commitIndex(worktreePath, message string) (string, error) {
+func commitIndex(ctx context.Context, worktreePath, message string) (string, error) {
 	args := []string{}
-	if !hasCommitIdentity(worktreePath) {
+	if !hasCommitIdentity(ctx, worktreePath) {
 		args = append(args,
 			"-c", "user.name=SWE-AF",
 			"-c", "user.email=swe-af@agentfield.local",
 		)
 	}
 	args = append(args, "commit", "-m", message)
-	if out, detail, code := runGit(worktreePath, args...); code != 0 {
+	if out, detail, code := runGit(ctx, worktreePath, args...); code != 0 {
 		lower := strings.ToLower(out + "\n" + detail)
 		if strings.Contains(lower, "nothing to commit") ||
 			strings.Contains(lower, "nothing added to commit") {
@@ -122,7 +123,7 @@ func commitIndex(worktreePath, message string) (string, error) {
 		}
 		return "", gitOpsErrf("git commit failed: %s", detail)
 	}
-	sha, detail, code := runGit(worktreePath, "rev-parse", "HEAD")
+	sha, detail, code := runGit(ctx, worktreePath, "rev-parse", "HEAD")
 	if code != 0 {
 		return "", gitOpsErrf("git rev-parse HEAD failed: %s", detail)
 	}
@@ -132,17 +133,17 @@ func commitIndex(worktreePath, message string) (string, error) {
 // scrubTrackedJunk untracks bytecode junk an agent committed on the issue
 // branch. Returns the scrub commit sha, or "" when the branch was already
 // clean. History stays append-only. Ports git_ops.scrub_tracked_junk.
-func scrubTrackedJunk(worktreePath, issueName string) (string, error) {
+func scrubTrackedJunk(ctx context.Context, worktreePath, issueName string) (string, error) {
 	listArgs := append([]string{"ls-files", "--"}, junkPathspecs...)
-	out, _, code := runGit(worktreePath, listArgs...)
+	out, _, code := runGit(ctx, worktreePath, listArgs...)
 	if code != 0 || out == "" {
 		return "", nil
 	}
 	rmArgs := append([]string{"rm", "-r", "--cached", "-q", "--ignore-unmatch", "--"}, junkPathspecs...)
-	if _, detail, code := runGit(worktreePath, rmArgs...); code != 0 {
+	if _, detail, code := runGit(ctx, worktreePath, rmArgs...); code != 0 {
 		return "", gitOpsErrf("git rm --cached failed: %s", detail)
 	}
-	return commitIndex(worktreePath,
+	return commitIndex(ctx, worktreePath,
 		fmt.Sprintf("chore(%s): untrack bytecode caches", issueName))
 }
 
@@ -150,40 +151,40 @@ func scrubTrackedJunk(worktreePath, issueName string) (string, error) {
 // `add -A` is safe here precisely because the worktree belongs to this build
 // alone; bytecode junk is excluded. Returns the new commit sha, or "" when
 // there was nothing to commit.
-func commitAll(worktreePath, message string) (string, error) {
-	if !isDirty(worktreePath) {
+func commitAll(ctx context.Context, worktreePath, message string) (string, error) {
+	if !isDirty(ctx, worktreePath) {
 		return "", nil
 	}
 	addArgs := []string{"add", "-A", "--", "."}
 	for _, p := range junkPathspecs {
 		addArgs = append(addArgs, ":(exclude)"+p)
 	}
-	if _, detail, code := runGit(worktreePath, addArgs...); code != 0 {
+	if _, detail, code := runGit(ctx, worktreePath, addArgs...); code != 0 {
 		return "", gitOpsErrf("git add -A failed: %s", detail)
 	}
-	return commitIndex(worktreePath, message)
+	return commitIndex(ctx, worktreePath, message)
 }
 
 // newCommits returns commits on branch since baseSHA, oldest first; empty when
 // the branch is gone.
-func newCommits(repoPath, baseSHA, branch string) []string {
-	out, _, code := runGit(repoPath, "rev-list", "--reverse", baseSHA+".."+branch)
+func newCommits(ctx context.Context, repoPath, baseSHA, branch string) []string {
+	out, _, code := runGit(ctx, repoPath, "rev-list", "--reverse", baseSHA+".."+branch)
 	if code != 0 || out == "" {
 		return nil
 	}
 	return strings.Fields(out)
 }
 
-func changedFiles(repoPath, baseSHA, branch string) []string {
-	out, _, code := runGit(repoPath, "diff", "--name-only", baseSHA+".."+branch)
+func changedFiles(ctx context.Context, repoPath, baseSHA, branch string) []string {
+	out, _, code := runGit(ctx, repoPath, "diff", "--name-only", baseSHA+".."+branch)
 	if code != 0 || out == "" {
 		return nil
 	}
 	return strings.Split(out, "\n")
 }
 
-func diffStat(repoPath, baseSHA, branch string) string {
-	out, _, code := runGit(repoPath, "diff", "--stat", baseSHA+".."+branch)
+func diffStat(ctx context.Context, repoPath, baseSHA, branch string) string {
+	out, _, code := runGit(ctx, repoPath, "diff", "--stat", baseSHA+".."+branch)
 	if code != 0 {
 		return ""
 	}
@@ -191,31 +192,31 @@ func diffStat(repoPath, baseSHA, branch string) string {
 }
 
 // removeWorktree removes the worktree (the branch survives). Best-effort.
-func removeWorktree(repoPath, worktreePath string) {
-	_, _, code := runGit(repoPath, "worktree", "remove", "--force", worktreePath)
+func removeWorktree(ctx context.Context, repoPath, worktreePath string) {
+	_, _, code := runGit(ctx, repoPath, "worktree", "remove", "--force", worktreePath)
 	if code != 0 {
 		if _, err := os.Stat(worktreePath); err == nil {
 			_ = os.RemoveAll(worktreePath)
-			runGit(repoPath, "worktree", "prune")
+			runGit(ctx, repoPath, "worktree", "prune")
 		}
 	}
 }
 
 // deleteBranch deletes a branch (used only when it holds no commits).
-func deleteBranch(repoPath, branch string) {
-	runGit(repoPath, "branch", "-D", branch)
+func deleteBranch(ctx context.Context, repoPath, branch string) {
+	runGit(ctx, repoPath, "branch", "-D", branch)
 }
 
-func remoteURL(repoPath string) string {
-	out, _, code := runGit(repoPath, "remote", "get-url", "origin")
+func remoteURL(ctx context.Context, repoPath string) string {
+	out, _, code := runGit(ctx, repoPath, "remote", "get-url", "origin")
 	if code != 0 {
 		return ""
 	}
 	return out
 }
 
-func defaultRemoteBranch(repoPath string) string {
-	out, _, code := runGit(repoPath, "symbolic-ref", "refs/remotes/origin/HEAD")
+func defaultRemoteBranch(ctx context.Context, repoPath string) string {
+	out, _, code := runGit(ctx, repoPath, "symbolic-ref", "refs/remotes/origin/HEAD")
 	if code != 0 {
 		return ""
 	}
@@ -230,8 +231,8 @@ func defaultRemoteBranch(repoPath string) string {
 // (.git/info/exclude) so issue-build bookkeeping (.artifacts, .worktrees)
 // never shows up in the caller's `git status` — unlike .gitignore, this file
 // is not versioned and never shows in a diff.
-func ensureLocalExcludes(repoPath string, patterns []string) error {
-	gitDir, detail, code := runGit(repoPath, "rev-parse", "--git-dir")
+func ensureLocalExcludes(ctx context.Context, repoPath string, patterns []string) error {
+	gitDir, detail, code := runGit(ctx, repoPath, "rev-parse", "--git-dir")
 	if code != 0 {
 		return gitOpsErrf("git rev-parse --git-dir failed: %s", detail)
 	}

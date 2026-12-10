@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/schemas"
 )
 
@@ -101,7 +102,14 @@ func defaultRunner(ctx context.Context, cmd []string, cwd string) commandResult 
 	if len(cmd) == 0 {
 		return commandResult{ReturnCode: 1}
 	}
+	if gitaccess.From(ctx) != nil && cmd[0] == "gh" {
+		r := gitaccess.Command(ctx, cmd[1:]...)
+		return commandResult{Stdout: r.Stdout, Stderr: r.Stderr, ReturnCode: r.ExitCode}
+	}
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	if gitaccess.From(ctx) != nil {
+		c.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	if cwd != "" {
 		c.Dir = cwd
 	}

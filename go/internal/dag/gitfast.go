@@ -20,6 +20,7 @@ import (
 
 	"github.com/Agent-Field/SWE-AF/go/internal/coding"
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // gitFastPathError signals the caller to fall back to the agent-driven path.
@@ -31,8 +32,12 @@ func gitFastErrf(format string, args ...any) *gitFastPathError {
 	return &gitFastPathError{msg: fmt.Sprintf(format, args...)}
 }
 
-func runGitCmd(repoPath string, args ...string) (string, string, int) {
+func runGitCmd(ctx context.Context, repoPath string, args ...string) (string, string, int) {
 	cmd := exec.Command("git", append([]string{"-C", repoPath}, args...)...)
+	if gitaccess.From(ctx) != nil {
+		cmd = exec.CommandContext(ctx, "git", append([]string{"-C", repoPath}, args...)...)
+		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -53,11 +58,11 @@ func runGitCmd(repoPath string, args ...string) (string, string, int) {
 	if detail == "" && err != nil {
 		detail = err.Error()
 	}
-	return out, detail, code
+	return gitaccess.Redact(ctx, out), gitaccess.Redact(ctx, detail), code
 }
 
-func gitIdentityArgs(repoPath string) []string {
-	if out, _, code := runGitCmd(repoPath, "config", "user.email"); code == 0 && out != "" {
+func gitIdentityArgs(ctx context.Context, repoPath string) []string {
+	if out, _, code := runGitCmd(ctx, repoPath, "config", "user.email"); code == 0 && out != "" {
 		return nil
 	}
 	return []string{"-c", "user.name=SWE-AF", "-c", "user.email=swe-af@agentfield.local"}
@@ -76,7 +81,7 @@ func fastBranchCore(issue map[string]any, buildID string) string {
 
 // fastSetupWorktrees ports git_fast_path.setup_worktrees. Returns the exact
 // shape run_workspace_setup returns.
-func fastSetupWorktrees(
+func fastSetupWorktrees(ctx context.Context,
 	repoPath, integrationBranch string,
 	issues []map[string]any,
 	worktreesDir, buildID string,
@@ -99,17 +104,17 @@ func fastSetupWorktrees(
 		for attempt := 1; attempt <= 3; attempt++ {
 			// Fresh branch first; if the branch survived a prior attempt or a
 			// resume, attach a worktree to it instead.
-			_, detail, code := runGitCmd(repoPath, "worktree", "add", "-b", branch, worktreePath, integrationBranch)
+			_, detail, code := runGitCmd(ctx, repoPath, "worktree", "add", "-b", branch, worktreePath, integrationBranch)
 			if code == 0 {
 				created = true
 				break
 			}
-			if _, _, vcode := runGitCmd(repoPath, "rev-parse", "--verify", branch); vcode == 0 {
+			if _, _, vcode := runGitCmd(ctx, repoPath, "rev-parse", "--verify", branch); vcode == 0 {
 				if _, statErr := os.Stat(worktreePath); statErr == nil {
 					created = true // both already exist (resume) — reuse
 					break
 				}
-				if _, _, acode := runGitCmd(repoPath, "worktree", "add", worktreePath, branch); acode == 0 {
+				if _, _, acode := runGitCmd(ctx, repoPath, "worktree", "add", worktreePath, branch); acode == 0 {
 					created = true
 					break
 				}
@@ -132,16 +137,16 @@ func fastSetupWorktrees(
 // fastMergeBranches ports git_fast_path.merge_branches: sequential --no-ff
 // merges; conflicts are aborted (integration branch stays clean) and reported
 // in failed_branches. needs_integration_test only when >1 branch merged.
-func fastMergeBranches(
+func fastMergeBranches(ctx context.Context,
 	repoPath, integrationBranch string,
 	branchNamesToMerge []string,
 	level int,
 ) (map[string]any, error) {
-	if _, detail, code := runGitCmd(repoPath, "checkout", integrationBranch); code != 0 {
+	if _, detail, code := runGitCmd(ctx, repoPath, "checkout", integrationBranch); code != 0 {
 		return nil, gitFastErrf("checkout %s failed: %s", integrationBranch, detail)
 	}
-	preMergeSHA, _, _ := runGitCmd(repoPath, "rev-parse", "HEAD")
-	identity := gitIdentityArgs(repoPath)
+	preMergeSHA, _, _ := runGitCmd(ctx, repoPath, "rev-parse", "HEAD")
+	identity := gitIdentityArgs(ctx, repoPath)
 
 	merged := []string{}
 	failed := []string{}
@@ -151,16 +156,16 @@ func fastMergeBranches(
 		// issue #309 that empty merge (beside the coder's empty commit) put
 		// the integration branch ahead of main with main's tree, which opened
 		// the 0-file PR #315. Nothing to bring in is counted as merged.
-		if _, _, code := runGitCmd(repoPath, "diff", "--quiet", "HEAD..."+branch); code == 0 {
+		if _, _, code := runGitCmd(ctx, repoPath, "diff", "--quiet", "HEAD..."+branch); code == 0 {
 			merged = append(merged, branch)
 			continue
 		}
 		args := append(append([]string{}, identity...),
 			"merge", "--no-ff", branch, "-m", fmt.Sprintf("merge(level-%d): %s", level, branch))
-		if _, _, code := runGitCmd(repoPath, args...); code == 0 {
+		if _, _, code := runGitCmd(ctx, repoPath, args...); code == 0 {
 			merged = append(merged, branch)
 		} else {
-			runGitCmd(repoPath, "merge", "--abort")
+			runGitCmd(ctx, repoPath, "merge", "--abort")
 			failed = append(failed, branch)
 		}
 	}
@@ -173,7 +178,7 @@ func fastMergeBranches(
 	if len(merged) > 1 {
 		rationale = "multiple branches merged this level; they have not run together"
 	}
-	mergeSHA, _, _ := runGitCmd(repoPath, "rev-parse", "HEAD")
+	mergeSHA, _, _ := runGitCmd(ctx, repoPath, "rev-parse", "HEAD")
 	return map[string]any{
 		"success":                    len(failed) == 0,
 		"merged_branches":            merged,
@@ -191,22 +196,22 @@ func fastMergeBranches(
 // entry; worktree dir is the branch name with "/" -> "-". Errors when repoPath
 // is not a git repository at all — the caller falls back to the agent path
 // rather than reporting a silent no-op success.
-func fastCleanupWorktrees(repoPath, worktreesDir string, branches []string) (map[string]any, error) {
-	if _, _, code := runGitCmd(repoPath, "rev-parse", "--git-dir"); code != 0 {
+func fastCleanupWorktrees(ctx context.Context, repoPath, worktreesDir string, branches []string) (map[string]any, error) {
+	if _, _, code := runGitCmd(ctx, repoPath, "rev-parse", "--git-dir"); code != 0 {
 		return nil, gitFastErrf("not a git repository: %s", repoPath)
 	}
 	cleaned := make([]string, 0, len(branches))
 	for _, branch := range branches {
 		worktreePath := filepath.Join(worktreesDir, strings.ReplaceAll(branch, "/", "-"))
-		if _, _, code := runGitCmd(repoPath, "worktree", "remove", "--force", worktreePath); code != 0 {
+		if _, _, code := runGitCmd(ctx, repoPath, "worktree", "remove", "--force", worktreePath); code != 0 {
 			if _, err := os.Stat(worktreePath); err == nil {
 				_ = os.RemoveAll(worktreePath)
 			}
 		}
-		runGitCmd(repoPath, "branch", "-D", branch)
+		runGitCmd(ctx, repoPath, "branch", "-D", branch)
 		cleaned = append(cleaned, branch)
 	}
-	runGitCmd(repoPath, "worktree", "prune")
+	runGitCmd(ctx, repoPath, "worktree", "prune")
 	return map[string]any{"success": true, "cleaned": cleaned}, nil
 }
 
@@ -261,7 +266,7 @@ func dispatchWorkspaceSetup(
 	note noteFunc,
 ) (map[string]any, error) {
 	if cfg.DeterministicGit {
-		setup, err := fastSetupWorktrees(repoPath, integrationBranch, issues, worktreesDir, buildID)
+		setup, err := fastSetupWorktrees(ctx, repoPath, integrationBranch, issues, worktreesDir, buildID)
 		if err == nil {
 			if note != nil {
 				note(fmt.Sprintf("Worktrees created deterministically: %d (no agent call)",
@@ -303,7 +308,7 @@ func dispatchMerge(
 	note noteFunc,
 ) (map[string]any, error) {
 	if cfg.DeterministicGit {
-		fast, err := fastMergeBranches(repoPath, integrationBranch, branchNames(completedBranches), level)
+		fast, err := fastMergeBranches(ctx, repoPath, integrationBranch, branchNames(completedBranches), level)
 		if err != nil {
 			if note != nil {
 				note(fmt.Sprintf("Deterministic merge failed (%v) — falling back to the merger agent", err),

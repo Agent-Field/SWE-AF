@@ -577,7 +577,7 @@ func cleanupSingleRepo(
 	note noteFunc,
 ) error {
 	if deterministicGit {
-		result, err := fastCleanupWorktrees(repoPath, worktreesDir, branchesToClean)
+		result, err := fastCleanupWorktrees(ctx, repoPath, worktreesDir, branchesToClean)
 		if err == nil {
 			if note != nil {
 				note(fmt.Sprintf("Worktree cleanup complete (deterministic): %s",
