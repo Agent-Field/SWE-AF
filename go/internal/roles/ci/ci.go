@@ -37,9 +37,11 @@ package ci
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/Agent-Field/SWE-AF/go/internal/cigate"
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/harnessx"
 	"github.com/Agent-Field/SWE-AF/go/internal/prompts/advisor"
 	"github.com/Agent-Field/SWE-AF/go/internal/runtimex"
@@ -211,6 +213,7 @@ func RunCIFixer(ctx context.Context, deps *Deps, input map[string]any) (any, err
 		PreviousAttempts:  in.PreviousAttempts,
 	})
 
+	taskPrompt = doorCIPrompt(ctx, taskPrompt)
 	provider, err := runtimex.RuntimeToHarnessAdapter(in.AIProvider)
 	if err != nil {
 		return nil, err
@@ -222,17 +225,17 @@ func RunCIFixer(ctx context.Context, deps *Deps, input map[string]any) (any, err
 		MaxTurns:       config.DefaultAgentMaxTurns,
 		Tools:          resolveTools,
 		PermissionMode: in.PermissionMode,
-		SystemPrompt:   advisor.CIFixerSystemPrompt,
+		SystemPrompt:   doorCIPrompt(ctx, advisor.CIFixerSystemPrompt),
 		Cwd:            in.RepoPath,
 	}.ToOptions()
 
-	parsed, result, hErr := harnessx.Run[schemas.CIFixResult](ctx, deps.App, taskPrompt, opts)
+	parsed, result, hErr := harnessx.Run[schemas.CIFixResult](gitaccess.WithPush(ctx), deps.App, taskPrompt, opts)
 	switch {
 	case hErr != nil:
 		if isFatal(hErr) {
 			return nil, hErr // Non-retryable — propagate immediately.
 		}
-		deps.App.Note(ctx, "CI fixer agent failed: "+hErr.Error(), "ci_fixer", "error")
+		deps.App.Note(ctx, "CI fixer agent failed: "+gitaccess.Redact(ctx, hErr.Error()), "ci_fixer", "error")
 	case result != nil && result.Parsed != nil:
 		deps.App.Note(ctx, fmt.Sprintf(
 			"CI fixer complete: fixed=%s, pushed=%s, %d file(s) changed",
@@ -320,6 +323,7 @@ func RunPRResolver(ctx context.Context, deps *Deps, input map[string]any) (any, 
 		AdditionalContext: in.AdditionalContext,
 	})
 
+	taskPrompt = doorCIPrompt(ctx, taskPrompt)
 	provider, err := runtimex.RuntimeToHarnessAdapter(in.AIProvider)
 	if err != nil {
 		return nil, err
@@ -331,17 +335,17 @@ func RunPRResolver(ctx context.Context, deps *Deps, input map[string]any) (any, 
 		MaxTurns:       config.DefaultAgentMaxTurns,
 		Tools:          resolveTools,
 		PermissionMode: in.PermissionMode,
-		SystemPrompt:   advisor.PRResolverSystemPrompt,
+		SystemPrompt:   resolverSystemPrompt(ctx),
 		Cwd:            in.RepoPath,
 	}.ToOptions()
 
-	parsed, result, hErr := harnessx.Run[schemas.PRResolveResult](ctx, deps.App, taskPrompt, opts)
+	parsed, result, hErr := harnessx.Run[schemas.PRResolveResult](gitaccess.WithPush(ctx), deps.App, taskPrompt, opts)
 	switch {
 	case hErr != nil:
 		if isFatal(hErr) {
 			return nil, hErr // Non-retryable — propagate immediately.
 		}
-		deps.App.Note(ctx, "PR resolver agent failed: "+hErr.Error(), "pr_resolver", "error")
+		deps.App.Note(ctx, "PR resolver agent failed: "+gitaccess.Redact(ctx, hErr.Error()), "pr_resolver", "error")
 	case result != nil && result.Parsed != nil:
 		deps.App.Note(ctx, fmt.Sprintf(
 			"PR resolver complete: fixed=%s, pushed=%s, merge_resolved=%s, "+
@@ -362,4 +366,25 @@ func RunPRResolver(ctx context.Context, deps *Deps, input map[string]any) (any, 
 		RejectedWorkarounds: []string{},
 		ErrorMessage:        InvalidResolverReport,
 	}, nil
+}
+
+func resolverSystemPrompt(ctx context.Context) string {
+	if gitaccess.From(ctx) == nil {
+		return advisor.PRResolverSystemPrompt
+	}
+	return doorCIPrompt(ctx, advisor.PRResolverSystemPrompt) + "\nGitHub API operations are handled by the orchestrator through this job's door. Use plain git for fetch and push; report missing CI log context in your result."
+}
+
+// The constants/builders remain byte-for-byte standalone prompts. CI agents in
+// a door run consume the orchestrator's API results and use plain git.
+func doorCIPrompt(ctx context.Context, text string) string {
+	if gitaccess.From(ctx) == nil {
+		return text
+	}
+	return strings.NewReplacer(
+		"(No log captured. Run `gh run view <run-id> --log-failed` to fetch it.)", "(No log captured. Report missing log context in your result; the orchestrator fetches logs through the job's GitHub API door.)",
+		"(none reported — investigate via `gh pr checks` directly)", "(none reported — the orchestrator polls checks through the job's GitHub API door.)",
+		"- BASH for running tests, git operations, and `gh run view --log-failed` if\n  you need more log context than what was provided", "- BASH for running tests and plain git operations. Use the CI log excerpts provided by the orchestrator; report missing context in your result.",
+		"- BASH for running tests, git operations, and `gh run view --log-failed`\n  if you need more log context than what was provided", "- BASH for running tests and plain git operations. Use the CI log excerpts provided by the orchestrator; report missing context in your result.",
+	).Replace(text)
 }

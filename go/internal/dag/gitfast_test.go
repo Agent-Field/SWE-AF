@@ -72,7 +72,7 @@ func recordingCallFn(response map[string]any) (func(context.Context, string, map
 func TestFastSetupWorktreesNaming(t *testing.T) {
 	repo := initFastRepo(t)
 	wtDir := filepath.Join(repo, ".worktrees")
-	setup, err := fastSetupWorktrees(repo, "integration", []map[string]any{
+	setup, err := fastSetupWorktrees(context.Background(), repo, "integration", []map[string]any{
 		{"name": "lexer", "sequence_number": 1},
 	}, wtDir, "ab12cd34")
 	if err != nil {
@@ -87,7 +87,7 @@ func TestFastSetupWorktreesNaming(t *testing.T) {
 		t.Errorf("worktree_path = %v, want %v", ws["worktree_path"], wantPath)
 	}
 	// Resume: second call reuses branch+worktree.
-	again, err := fastSetupWorktrees(repo, "integration", []map[string]any{
+	again, err := fastSetupWorktrees(context.Background(), repo, "integration", []map[string]any{
 		{"name": "lexer", "sequence_number": 1},
 	}, wtDir, "ab12cd34")
 	if err != nil {
@@ -104,7 +104,7 @@ func TestFastMergeBranchesCleanAndConflict(t *testing.T) {
 	branchWithFile(t, repo, "issue/02-b", "same.txt", "b\n")
 	branchWithFile(t, repo, "issue/03-c", "same.txt", "c\n")
 
-	result, err := fastMergeBranches(repo, "integration",
+	result, err := fastMergeBranches(context.Background(), repo, "integration",
 		[]string{"issue/01-a", "issue/02-b", "issue/03-c"}, 1)
 	if err != nil {
 		t.Fatalf("fastMergeBranches: %v", err)
@@ -127,7 +127,7 @@ func TestFastMergeBranchesCleanAndConflict(t *testing.T) {
 func TestFastMergeSingleBranchSkipsIntegrationTest(t *testing.T) {
 	repo := initFastRepo(t)
 	branchWithFile(t, repo, "issue/01-a", "a.txt", "a\n")
-	result, err := fastMergeBranches(repo, "integration", []string{"issue/01-a"}, 0)
+	result, err := fastMergeBranches(context.Background(), repo, "integration", []string{"issue/01-a"}, 0)
 	if err != nil {
 		t.Fatalf("fastMergeBranches: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestFastMergeOfABranchThatChangesNothingMakesNoCommit(t *testing.T) {
 	gitfastT(t, repo, "checkout", "-q", "integration")
 	before := gitfastT(t, repo, "rev-parse", "HEAD")
 
-	result, err := fastMergeBranches(repo, "integration", []string{"issue/01-noop"}, 0)
+	result, err := fastMergeBranches(context.Background(), repo, "integration", []string{"issue/01-noop"}, 0)
 	if err != nil {
 		t.Fatalf("fastMergeBranches: %v", err)
 	}
@@ -162,11 +162,11 @@ func TestFastMergeOfABranchThatChangesNothingMakesNoCommit(t *testing.T) {
 func TestFastCleanupWorktrees(t *testing.T) {
 	repo := initFastRepo(t)
 	wtDir := filepath.Join(repo, ".worktrees")
-	if _, err := fastSetupWorktrees(repo, "integration",
+	if _, err := fastSetupWorktrees(context.Background(), repo, "integration",
 		[]map[string]any{{"name": "a", "sequence_number": 1}}, wtDir, ""); err != nil {
 		t.Fatal(err)
 	}
-	result, err := fastCleanupWorktrees(repo, wtDir, []string{"issue/01-a"})
+	result, err := fastCleanupWorktrees(context.Background(), repo, wtDir, []string{"issue/01-a"})
 	if err != nil {
 		t.Fatalf("fastCleanupWorktrees: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestFastCleanupWorktrees(t *testing.T) {
 		t.Errorf("branch survived cleanup: %q", got)
 	}
 	// Non-repo path errors so the caller can fall back to the agent.
-	if _, err := fastCleanupWorktrees(t.TempDir(), wtDir, []string{"x"}); err == nil {
+	if _, err := fastCleanupWorktrees(context.Background(), t.TempDir(), wtDir, []string{"x"}); err == nil {
 		t.Error("expected error for non-repo path")
 	}
 }

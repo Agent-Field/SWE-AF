@@ -105,10 +105,10 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureIssueReadyRepo(repoPath); err != nil {
+	if err := ensureIssueReadyRepo(ctx, repoPath); err != nil {
 		return nil, err
 	}
-	baseRef, baseSHA, err := resolveBase(repoPath, in.BaseBranch)
+	baseRef, baseSHA, err := resolveBase(ctx, repoPath, in.BaseBranch)
 	if err != nil {
 		return nil, err
 	}
@@ -119,10 +119,10 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 			excludes = append(excludes, top+"/")
 		}
 	}
-	if err := ensureLocalExcludes(repoPath, excludes); err != nil {
+	if err := ensureLocalExcludes(ctx, repoPath, excludes); err != nil {
 		return nil, err
 	}
-	if isDirty(repoPath) {
+	if isDirty(ctx, repoPath) {
 		deps.note(ctx,
 			"Caller repo has uncommitted changes; the issue branch is created "+
 				"from the committed base state and will not see them",
@@ -143,7 +143,7 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 		return nil, err
 	}
 
-	if err := addWorktree(repoPath, worktreePath, branch, baseSHA); err != nil {
+	if err := addWorktree(ctx, repoPath, worktreePath, branch, baseSHA); err != nil {
 		return nil, err
 	}
 	deps.note(ctx,
@@ -157,8 +157,8 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 
 	execCfg, err := config.LoadExecutionConfig(cfg.ToExecutionRaw())
 	if err != nil {
-		removeWorktree(repoPath, worktreePath)
-		deleteBranch(repoPath, branch)
+		removeWorktree(ctx, repoPath, worktreePath)
+		deleteBranch(ctx, repoPath, branch)
 		return nil, err
 	}
 	dagState := &schemas.DAGState{
@@ -189,7 +189,7 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 	)
 	if loopErr != nil && ctx.Err() != nil {
 		// Context cancellation propagates (Python does not catch CancelledError).
-		removeWorktree(repoPath, worktreePath)
+		removeWorktree(ctx, repoPath, worktreePath)
 		return nil, loopErr
 	}
 	if loopErr != nil {
@@ -197,9 +197,9 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 		// `except Exception` path).
 		errorMessage = loopErr.Error()
 		deps.note(ctx, fmt.Sprintf("Issue build failed: %v", loopErr), "issue_build", "error")
-		commits = newCommits(repoPath, baseSHA, branch)
-		filesChanged = changedFiles(repoPath, baseSHA, branch)
-		stat = diffStat(repoPath, baseSHA, branch)
+		commits = newCommits(ctx, repoPath, baseSHA, branch)
+		filesChanged = changedFiles(ctx, repoPath, baseSHA, branch)
+		stat = diffStat(ctx, repoPath, baseSHA, branch)
 	} else {
 		outcomeValue = string(loopResult.Outcome)
 		loopSummary = loopResult.ResultSummary
@@ -211,20 +211,20 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 		iterationHistory = loopResult.IterationHistory
 		debtItems = loopResult.DebtItems
 
-		if _, err := scrubTrackedJunk(worktreePath, plannedName); err != nil {
+		if _, err := scrubTrackedJunk(ctx, worktreePath, plannedName); err != nil {
 			deps.note(ctx, fmt.Sprintf("Junk scrub failed: %v", err),
 				"issue_build", "error")
 		}
-		if _, err := commitAll(
+		if _, err := commitAll(ctx,
 			worktreePath,
 			fmt.Sprintf("chore(%s): checkpoint uncommitted issue work", plannedName),
 		); err != nil {
 			deps.note(ctx, fmt.Sprintf("Checkpoint commit failed: %v", err),
 				"issue_build", "error")
 		}
-		commits = newCommits(repoPath, baseSHA, branch)
-		filesChanged = changedFiles(repoPath, baseSHA, branch)
-		stat = diffStat(repoPath, baseSHA, branch)
+		commits = newCommits(ctx, repoPath, baseSHA, branch)
+		filesChanged = changedFiles(ctx, repoPath, baseSHA, branch)
+		stat = diffStat(ctx, repoPath, baseSHA, branch)
 
 		codingOK := completedOutcomes[outcomeValue]
 		if cfg.Verify && codingOK && len(commits) > 0 {
@@ -239,11 +239,11 @@ func ImplementIssue(ctx context.Context, deps *Deps, input map[string]any) (any,
 	}
 
 	if !cfg.KeepWorktree {
-		removeWorktree(repoPath, worktreePath)
+		removeWorktree(ctx, repoPath, worktreePath)
 	}
 	if len(commits) == 0 {
 		// A branch with zero commits is pure noise for the caller.
-		deleteBranch(repoPath, branch)
+		deleteBranch(ctx, repoPath, branch)
 	}
 
 	codingOK := completedOutcomes[outcomeValue]
@@ -372,14 +372,14 @@ func maybeCreatePR(
 	repoPath, worktreePath, branch, baseRef, artifactsDir, loopSummary string,
 	debtItems []map[string]any,
 ) string {
-	if remoteURL(repoPath) == "" {
+	if remoteURL(ctx, repoPath) == "" {
 		deps.note(ctx, "No origin remote; skipping PR creation",
 			"issue_build", "github_pr", "skip")
 		return ""
 	}
 	baseForPR := cfg.GithubPRBase
 	if baseForPR == "" {
-		baseForPR = defaultRemoteBranch(repoPath)
+		baseForPR = defaultRemoteBranch(ctx, repoPath)
 	}
 	if baseForPR == "" {
 		baseForPR = baseRef

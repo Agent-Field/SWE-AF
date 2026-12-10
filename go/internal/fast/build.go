@@ -26,6 +26,7 @@ import (
 
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
 	"github.com/Agent-Field/SWE-AF/go/internal/critcheck"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/harnessx"
 	"github.com/Agent-Field/SWE-AF/go/internal/nochange"
 	"github.com/Agent-Field/SWE-AF/go/internal/projectcheck"
@@ -170,6 +171,9 @@ var reconcileCriteria = critcheck.ReconcileFrom
 
 func runGit(ctx context.Context, dir string, args ...string) gitResult {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if gitaccess.From(ctx) != nil {
+		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	if dir != "" {
 		cmd.Dir = dir
 	}

@@ -40,10 +40,12 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/Agent-Field/agentfield/sdk/go/agent"
 
 	"github.com/Agent-Field/SWE-AF/go/internal/furrow"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/hitl"
 	"github.com/Agent-Field/SWE-AF/go/internal/orch"
 	"github.com/Agent-Field/SWE-AF/go/internal/roles/advisor"
@@ -437,9 +439,18 @@ func regHandler[D any](
 	opts ...agent.ReasonerOption,
 ) {
 	n.registered = append(n.registered, name)
+	opts = withGitAccessSchema(opts)
 	opts = withDisplayLabel(name, opts)
 	n.recordMeta(name, opts)
 	n.App.RegisterReasoner(name, func(ctx context.Context, input map[string]any) (any, error) {
+		ctx, input, cleanup, err := gitaccess.Enter(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		defer cleanup()
+		if name == "pro_execute" && gitaccess.From(ctx) != nil {
+			return nil, errors.New("git_access: the pro sidecar cannot use this node's in-memory job doors; use the built-in executor")
+		}
 		return h(ctx, deps, input)
 	}, opts...)
 }
@@ -456,7 +467,7 @@ func (n *Node) recordMeta(name string, opts []agent.ReasonerOption) {
 	if n.meta == nil {
 		n.meta = make(map[string]ReasonerMeta)
 	}
-	n.meta[name] = ReasonerMeta{Tags: r.Tags, Description: r.Description}
+	n.meta[name] = ReasonerMeta{Tags: r.Tags, Description: r.Description, InputSchema: r.InputSchema}
 }
 
 // ---------------------------------------------------------------------------
@@ -563,4 +574,26 @@ var fastSchemas = map[string]json.RawMessage{
 		`"prd":{"type":"object"},"repo_path":{"type":"string"},"task_results":{"type":"array"},` +
 		`"verifier_model":{"type":"string"},"permission_mode":{"type":"string"},"ai_provider":{"type":"string"},` +
 		`"artifacts_dir":{"type":"string"}}}`),
+}
+
+// Every pipeline stage advertises the field so WorkAF can hand over the doors
+// from AgentField's registered input schema, including direct resolve calls.
+func withGitAccessSchema(opts []agent.ReasonerOption) []agent.ReasonerOption {
+	var r agent.Reasoner
+	for _, opt := range opts {
+		opt(&r)
+	}
+	var s map[string]any
+	_ = json.Unmarshal(r.InputSchema, &s)
+	if s == nil {
+		s = map[string]any{"type": "object", "additionalProperties": true}
+	}
+	props, _ := s["properties"].(map[string]any)
+	if props == nil {
+		props = map[string]any{}
+		s["properties"] = props
+	}
+	props["git_access"] = map[string]any{"type": "object", "description": "Optional job-scoped git and GitHub API doors"}
+	b, _ := json.Marshal(s)
+	return append(opts, agent.WithInputSchema(b))
 }

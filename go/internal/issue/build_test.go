@@ -289,12 +289,12 @@ func TestBytecodeJunkNeverLandsOnBranch(t *testing.T) {
 
 func TestScrubUntracksAgentCommittedJunk(t *testing.T) {
 	repo := initRepo(t)
-	_, baseSHA, err := resolveBase(repo, "")
+	_, baseSHA, err := resolveBase(context.Background(), repo, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	worktree := filepath.Join(repo, ".worktrees", "wt-junk")
-	if err := addWorktree(repo, worktree, "issue/junk", baseSHA); err != nil {
+	if err := addWorktree(context.Background(), repo, worktree, "issue/junk", baseSHA); err != nil {
 		t.Fatal(err)
 	}
 	pycache := filepath.Join(worktree, "pkg", "__pycache__")
@@ -307,14 +307,14 @@ func TestScrubUntracksAgentCommittedJunk(t *testing.T) {
 	gitT(t, worktree, "add", "-A", ".")
 	gitT(t, worktree, "commit", "-q", "-m", "agent committed junk")
 
-	sha, err := scrubTrackedJunk(worktree, "junk-issue")
+	sha, err := scrubTrackedJunk(context.Background(), worktree, "junk-issue")
 	if err != nil || sha == "" {
 		t.Fatalf("scrub: sha=%q err=%v", sha, err)
 	}
 	if tracked := gitT(t, worktree, "ls-files"); strings.Contains(tracked, "__pycache__") {
 		t.Errorf("junk still tracked:\n%s", tracked)
 	}
-	if again, err := scrubTrackedJunk(worktree, "junk-issue"); err != nil || again != "" {
+	if again, err := scrubTrackedJunk(context.Background(), worktree, "junk-issue"); err != nil || again != "" {
 		t.Errorf("scrub not idempotent: sha=%q err=%v", again, err)
 	}
 }

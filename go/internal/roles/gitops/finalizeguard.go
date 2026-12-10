@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // The finalize guard: what the cleanup agent may and may not do to a
@@ -29,6 +31,9 @@ import (
 // A package variable so a test can see the argv; the default runs git.
 var gitOut = func(ctx context.Context, dir string, args ...string) (string, bool) {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if gitaccess.From(ctx) != nil {
+		cmd.Env = gitaccess.Sealed(ctx, os.Environ())
+	}
 	cmd.Dir = dir
 	var out bytes.Buffer
 	cmd.Stdout = &out

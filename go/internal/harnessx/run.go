@@ -72,6 +72,13 @@ func Run[T any](ctx context.Context, app HarnessCaller, prompt string, opts harn
 
 	opts.Env = hitl.InjectCredentialsIntoEnv(opts.Env, credentialScopeID(ctx))
 	opts = fenceCodeAF(opts)
+	var cleanup func()
+	var doorErr error
+	opts, cleanup, doorErr = doorHarness(ctx, opts)
+	if doorErr != nil {
+		return nil, nil, doorErr
+	}
+	defer cleanup()
 
 	var dest T
 	result, err := app.Harness(ctx, prompt, schema, &dest, opts)

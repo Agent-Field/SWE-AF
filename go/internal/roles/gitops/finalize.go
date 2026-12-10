@@ -3,11 +3,16 @@ package gitops
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Agent-Field/SWE-AF/go/internal/afx"
 	"github.com/Agent-Field/SWE-AF/go/internal/config"
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/nochange"
 	gitprompts "github.com/Agent-Field/SWE-AF/go/internal/prompts/gitops"
 	"github.com/Agent-Field/SWE-AF/go/internal/schemas"
@@ -173,6 +178,37 @@ func RunGitHubPR(ctx context.Context, deps *Deps, input map[string]any) (any, er
 			deps.App.Note(ctx, nochange.Note, "github_pr", "skipped", "no_changes")
 			return schemas.GitHubPRResult{Success: false, ErrorMessage: nochange.Note}, nil
 		}
+	}
+
+	if gitaccess.From(ctx) != nil {
+		cmd := exec.CommandContext(ctx, "git", "push", "-u", "origin", in.IntegrationBranch)
+		cmd.Dir = in.RepoPath
+		cmd.Env = gitaccess.Environment(ctx, os.Environ())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return schemas.GitHubPRResult{ErrorMessage: gitaccess.Redact(ctx, string(out))}, nil
+		}
+		title := strings.TrimSpace(strings.SplitN(in.Goal, "\n", 2)[0])
+		title = regexp.MustCompile(`^Resolve (GitHub issue #\d+|this GitHub issue): `).ReplaceAllString(title, "")
+		if len(title) > 120 {
+			title = title[:120]
+		}
+		if title == "" {
+			title = "SWE-AF change"
+		}
+		body := strings.TrimSpace(in.BuildSummary)
+		if closing := regexp.MustCompile(`Closes #\d+`).FindString(in.Goal); closing != "" && !strings.Contains(body, closing) {
+			body += "\n\n" + closing
+		}
+		r := gitaccess.Command(ctx, "pr", "create", "--base", in.BaseBranch, "--head", in.IntegrationBranch, "--title", title, "--body", body)
+		if r.ExitCode != 0 {
+			return schemas.GitHubPRResult{ErrorMessage: r.Stderr}, nil
+		}
+		m := regexp.MustCompile(`/pull/(\d+)`).FindStringSubmatch(r.Stdout)
+		n := 0
+		if len(m) > 1 {
+			n, _ = strconv.Atoi(m[1])
+		}
+		return schemas.GitHubPRResult{Success: true, PRURL: strings.TrimSpace(r.Stdout), PRNumber: n}, nil
 	}
 
 	deps.App.Note(ctx, fmt.Sprintf("GitHub PR: pushing %s and creating PR",

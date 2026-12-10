@@ -33,6 +33,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // Action is what Reconcile did to one failed criterion.
@@ -120,6 +122,7 @@ var runShell = func(ctx context.Context, dir, line string) (int, string, error) 
 	cmd := exec.CommandContext(cctx, "sh", "-c", line)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CI=1")
+	cmd.Env = gitaccess.Sealed(ctx, cmd.Env)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

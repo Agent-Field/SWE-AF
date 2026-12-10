@@ -27,15 +27,21 @@ package critcheck
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // gitQuiet runs one git command in repo for this file's own questions about
 // the tree. A package variable so tests can replace it.
 var gitQuiet = func(ctx context.Context, repo string, args ...string) (int, string) {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if gitaccess.From(ctx) != nil {
+		cmd.Env = gitaccess.Sealed(ctx, os.Environ())
+	}
 	cmd.Dir = repo
 	out, err := cmd.Output()
 	if err == nil {

@@ -202,6 +202,15 @@ the previous runtime; request runtime overrides take precedence.
 | `SWE_FENCE_PROTECT`                                       | Optional `:`-separated (`filepath.ListSeparator`) list of host files or directories outside the build folder to hide when `SWE_FENCE` is enabled (for example, parent operator notes or specs above `SWE_WORKSPACE_DIR`) |
 | `SWE_CI_NO_CHECK_GRACE_SECONDS`                           | Optional opt-in grace cap in seconds (or `1`/`true`/`yes`/`on` for `60`s) for `run_ci_watcher` when CI workflows exist on disk (or repo path is unavailable) and zero checks have registered yet. Unset or `0` (default) polls up to the full `wait_seconds` cap (`1500`s); a local git repo with no CI workflow files returns `no_checks` on the first poll regardless. Can also be passed per call via `run_ci_watcher` input `no_check_grace_seconds` |
 
+**Job doors instead of `GH_TOKEN`.** A caller may pass an optional `git_access`
+object (`git_url`, `api_url`, `username`, `password`, `repo`) with `build`,
+`build_issue` or `resolve`. WorkAF's factory does this so a run uses the
+organization's GitHub connection rather than a token on the node. The run then
+clones, pushes and calls the GitHub API only through those URLs, its child
+processes start without `GH_TOKEN` or `GITHUB_TOKEN`, and the credential is
+never written to git config, arguments, notes or results. It supports one
+repository per run. Without `git_access`, nothing changes.
+
 Advanced knobs (HITL/approvals: `HAX_API_KEY`, `HAX_SDK_URL`, `HAX_SENDER_NAME`,
 `HAX_SENDER_KEY`, `AGENTFIELD_APPROVAL_USER_ID`; git identity for the resolve
 flow: `SWE_AF_GIT_EMAIL`, `SWE_AF_GIT_NAME`; auth: `AGENTFIELD_API_KEY`) are

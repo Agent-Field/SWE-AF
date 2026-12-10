@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 )
 
 // BuildIssueInput is build_issue's whole input. KEEP IT SMALL: it is exactly
@@ -61,6 +63,7 @@ const BuildIssueSchema = `{"type":"object","additionalProperties":false,"require
 	`"issue_number":{"type":["integer","string"],"description":"The issue number (83 or \"83\"); the pull request closes it"},` +
 	`"issue_url":{"type":"string","description":"Link to the issue"},` +
 	`"plan_review":{"type":"boolean","description":"Pause for a person to approve the plan (default true)"},` +
+	`"git_access":{"type":"object","description":"Job-scoped git and GitHub API doors"},` +
 	`"config":{"type":"object","description":"Advanced: SWE-AF BuildConfig overrides"}}}`
 
 // BuildIssueDescription is what discovery shows for build_issue.
@@ -71,6 +74,11 @@ const BuildIssueDescription = "Work one GitHub issue to a pull request: plans it
 
 // BuildIssue translates the issue onto build.
 func BuildIssue(ctx context.Context, deps *Deps, input map[string]any) (any, error) {
+	ctx, input, cleanupDoors, doorErr := gitaccess.Enter(ctx, input)
+	if doorErr != nil {
+		return nil, doorErr
+	}
+	defer cleanupDoors()
 	in, err := decodeBuildIssue(input)
 	if err != nil {
 		return nil, err

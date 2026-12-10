@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Added
+
+- The Go node can publish through a job's GitHub doors when a caller (WorkAF's factory) passes an optional `git_access` object: clone, push, pull requests, checks and review threads then go through those doors, with `GH_TOKEN` and `GITHUB_TOKEN` removed from every child process of that run. Only the CI fixer and PR resolver agents receive the job's credential; other agents and the repository's own build and test commands run without it, so in a door run a build step that fetches a private GitHub dependency fails. Runs without `git_access` are unchanged.
+
 ### Fixed
 
 - Keep Go git-role model defaults aligned with an explicit runtime, including when OpenRouter auto-selects AForge for the deployment.

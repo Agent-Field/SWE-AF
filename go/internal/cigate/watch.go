@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Agent-Field/SWE-AF/go/internal/gitaccess"
 	"github.com/Agent-Field/SWE-AF/go/internal/schemas"
 )
 
@@ -101,7 +102,14 @@ func defaultRunner(ctx context.Context, cmd []string, cwd string) commandResult 
 	if len(cmd) == 0 {
 		return commandResult{ReturnCode: 1}
 	}
+	if gitaccess.From(ctx) != nil && cmd[0] == "gh" {
+		r := gitaccess.Command(ctx, cmd[1:]...)
+		return commandResult{Stdout: r.Stdout, Stderr: r.Stderr, ReturnCode: r.ExitCode}
+	}
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	if gitaccess.From(ctx) != nil {
+		c.Env = gitaccess.Environment(ctx, os.Environ())
+	}
 	if cwd != "" {
 		c.Dir = cwd
 	}
@@ -216,7 +224,9 @@ func fetchFailedLogs(ctx context.Context, repoPath, runID string) string {
 	}
 	proc := execCommand(ctx, []string{"gh", "run", "view", runID, "--log-failed"}, repoPath)
 	body := proc.Stdout
-	if proc.ReturnCode != 0 && body == "" {
+	// A door run's refusal is not a log: hand the fixer nothing, and its prompt
+	// says no log was captured, rather than an error passed off as CI output.
+	if proc.ReturnCode != 0 && body == "" && gitaccess.From(ctx) == nil {
 		body = proc.Stderr
 	}
 	return tail(body, logTailChars)
