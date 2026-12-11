@@ -206,6 +206,33 @@ pip install --upgrade agentfield
 
 ## Scaling
 
+### Long-running builds
+
+A single `swe-planner.plan` or `swe-planner.execute` reasoner call runs an
+entire build phase. `swe-fast.build` runs the whole fast pipeline in one call.
+The Python nodes use the AgentField SDK's 2-hour default reasoner timeout and
+6-hour ceiling. If a build is still making progress when it hits that timeout,
+set both variables in the node's environment and restart the node. For Docker
+Compose, set them in `.env` and recreate the affected services. This example
+sets a 12-hour budget:
+
+```dotenv
+AGENTFIELD_ASYNC_MAX_EXECUTION_TIMEOUT=43200
+AGENTFIELD_ASYNC_DEFAULT_EXECUTION_TIMEOUT=43200
+```
+
+These settings apply to the entire Python node. Keep the ceiling at least as
+high as the default and choose a budget that fits the deployment's runtime and
+spending limits.
+
+The per-agent timeout is independent. Planner `build` and `execute` requests
+default to 45 minutes per agent on both Python and Go. If a build needs 60
+minutes for a single coder or QA call, include this in its request:
+
+```json
+{"config": {"agent_timeout_seconds": 3600}}
+```
+
 ### Multiple concurrent builds
 
 Each build automatically gets an isolated workspace. To run multiple builds concurrently:
@@ -228,5 +255,6 @@ Each build clones the target repository and runs multiple LLM calls. Plan for:
 |---|---|
 | Agent not registering with control plane | Verify `AGENTFIELD_SERVER` is reachable from the container |
 | Builds timing out | Check API key validity and credit balance |
+| `Reasoner 'execute' timed out after …s of active time` on a build that was still progressing | See [Long-running builds](#long-running-builds) for configuring the Python node's reasoner budget |
 | `git clone` failures | Verify `GH_TOKEN` has `repo` scope for private repositories |
 | Health check failing | Check container logs: `docker compose logs swe-agent` |
