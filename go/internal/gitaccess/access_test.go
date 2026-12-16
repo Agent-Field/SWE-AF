@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -65,6 +66,15 @@ func envMap(env []string) map[string]string {
 		m[k] = v
 	}
 	return m
+}
+func countEnv(env []string, key string) int {
+	n := 0
+	for _, e := range env {
+		if k, _, _ := strings.Cut(e, "="); k == key {
+			n++
+		}
+	}
+	return n
 }
 func TestNoDoorEnvironmentGolden(t *testing.T) {
 	env := []string{"PATH=/bin", "GH_TOKEN=shared", "GITHUB_TOKEN=other", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=x", "GIT_CONFIG_VALUE_0=y"}
@@ -274,6 +284,141 @@ func TestSealedEnvironmentHasNoCredential(t *testing.T) {
 	}
 	if CanPush(ctx) || !CanPush(WithPush(ctx)) {
 		t.Fatal("WithPush marker wrong")
+	}
+}
+
+// authorFixture is fixture() with the job person's identity.
+func authorFixture() *Access {
+	a := fixture()
+	a.AuthorName, a.AuthorEmail = "octo-dev", "octo-dev@users.noreply.github.com"
+	return a
+}
+
+func TestParseKeepsValidAuthorFields(t *testing.T) {
+	a, err := Parse(wire(authorFixture()), "https://github.com/owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.AuthorName != "octo-dev" || a.AuthorEmail != "octo-dev@users.noreply.github.com" {
+		t.Fatalf("author fields lost: %q %q", a.AuthorName, a.AuthorEmail)
+	}
+	// Surrounding whitespace is trimmed, not rejected.
+	m := wire(authorFixture())
+	m["author_name"], m["author_email"] = "  octo-dev ", " octo-dev@users.noreply.github.com\t"
+	if a, err = Parse(m, "https://github.com/owner/repo"); err != nil || a.AuthorName != "octo-dev" || a.AuthorEmail != "octo-dev@users.noreply.github.com" {
+		t.Fatalf("author fields not trimmed: %q %q %v", a.AuthorName, a.AuthorEmail, err)
+	}
+	if s := a.String(); strings.Contains(s, a.Password) || strings.Contains(s, a.AuthorEmail) {
+		t.Fatalf("String exposes access: %s", s)
+	}
+}
+
+// An invalid author field clears both: a bad identity falls back to the
+// container's and never fails the run.
+func TestParseInvalidAuthorClearsBoth(t *testing.T) {
+	long := strings.Repeat("n", 201)
+	cases := map[string][2]string{
+		"empty name":          {"", "octo-dev@users.noreply.github.com"},
+		"blank name":          {"   ", "octo-dev@users.noreply.github.com"},
+		"empty email":         {"octo-dev", ""},
+		"email without at":    {"octo-dev", "octo-dev.users.noreply.github.com"},
+		"name with NUL":       {"octo\x00dev", "octo-dev@users.noreply.github.com"},
+		"email with NUL":      {"octo-dev", "octo\x00dev@users.noreply.github.com"},
+		"name with newline":   {"octo\ndev", "octo-dev@users.noreply.github.com"},
+		"email with carriage": {"octo-dev", "octo-dev\r@users.noreply.github.com"},
+		"name too long":       {long, "octo-dev@users.noreply.github.com"},
+		"email too long":      {"octo-dev", long + "@x"},
+		"name without email":  {"octo-dev", ""},
+		"email without name":  {"", "octo-dev@users.noreply.github.com"},
+	}
+	for name, fields := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := wire(authorFixture())
+			m["author_name"], m["author_email"] = fields[0], fields[1]
+			a, err := Parse(m, "https://github.com/owner/repo")
+			if err != nil {
+				t.Fatalf("a bad identity failed the run: %v", err)
+			}
+			if a.AuthorName != "" || a.AuthorEmail != "" {
+				t.Fatalf("invalid identity kept: %q %q", a.AuthorName, a.AuthorEmail)
+			}
+		})
+	}
+}
+
+// Old callers send neither field: nothing changes, and the fields stay off the wire.
+func TestParseAbsentAuthorFields(t *testing.T) {
+	m := wire(fixture())
+	if _, ok := m["author_name"]; ok {
+		t.Fatal("absent author_name marshaled")
+	}
+	if _, ok := m["author_email"]; ok {
+		t.Fatal("absent author_email marshaled")
+	}
+	a, err := Parse(m, "https://github.com/owner/repo")
+	if err != nil || a.AuthorName != "" || a.AuthorEmail != "" {
+		t.Fatalf("absent author fields changed: %q %q %v", a.AuthorName, a.AuthorEmail, err)
+	}
+}
+
+// In door mode the job person's identity replaces the container's, including
+// an image ENV such as GIT_AUTHOR_NAME="SWE-AF", for both Environment and Sealed.
+func TestEnvironmentSetsJobIdentity(t *testing.T) {
+	identity := map[string]string{"GIT_AUTHOR_NAME": "octo-dev", "GIT_AUTHOR_EMAIL": "octo-dev@users.noreply.github.com", "GIT_COMMITTER_NAME": "octo-dev", "GIT_COMMITTER_EMAIL": "octo-dev@users.noreply.github.com"}
+	for name, build := range map[string]func(context.Context, []string) []string{"Environment": Environment, "Sealed": Sealed} {
+		t.Run(name, func(t *testing.T) {
+			ctx := With(context.Background(), authorFixture())
+			env := build(ctx, []string{"PATH=/bin", "GIT_AUTHOR_NAME=SWE-AF", "GIT_AUTHOR_EMAIL=swe-af@agentfield.ai", "GIT_COMMITTER_NAME=stale", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=x", "GIT_CONFIG_VALUE_0=y"})
+			m := envMap(env)
+			for k, want := range identity {
+				if m[k] != want {
+					t.Errorf("%s=%q, want %q", k, m[k], want)
+				}
+			}
+			// Each variable appears exactly once.
+			for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+				if n := countEnv(env, k); n != 1 {
+					t.Errorf("%s appears %d times", k, n)
+				}
+			}
+			// git itself reads the identity from this environment.
+			// GIT_CONFIG_N in this test env is a stand-in, so drop it for the probe.
+			cmd := exec.Command("git", "var", "GIT_AUTHOR_IDENT")
+			cmd.Env = append(append([]string{}, env...), "GIT_CONFIG_COUNT=0")
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.HasPrefix(string(out), "octo-dev <octo-dev@users.noreply.github.com> ") {
+				t.Errorf("git author ident from env: %q %v", out, err)
+			}
+			// A real commit under the node's own -c user.* fallback still carries the
+			// job person: git reads GIT_AUTHOR_* / GIT_COMMITTER_* ahead of -c.
+			repo := t.TempDir()
+			run := func(exe string, args ...string) string {
+				cmd := exec.Command(exe, args...)
+				cmd.Env = append(append([]string{}, env...), "GIT_CONFIG_COUNT=0")
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%s %v: %v\n%s", exe, args, err, out)
+				}
+				return string(out)
+			}
+			run("git", "init", "-q", repo)
+			if err := os.WriteFile(filepath.Join(repo, "f"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run("git", "-C", repo, "add", "f")
+			run("git", "-C", repo, "-c", "user.name=SWE-AF", "-c", "user.email=swe-af@agentfield.ai", "commit", "-q", "-m", "door commit")
+			for _, ident := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+				if got := run("git", "-C", repo, "var", ident); !strings.HasPrefix(got, "octo-dev <octo-dev@users.noreply.github.com> ") {
+					t.Errorf("committed %s = %q, want octo-dev", ident, got)
+				}
+			}
+			// An identity present only as an image ENV is not enough: both
+			// fields must come from the job.
+			noAuthor := With(context.Background(), fixture())
+			if m := envMap(build(noAuthor, []string{"PATH=/bin", "GIT_AUTHOR_NAME=SWE-AF"})); m["GIT_AUTHOR_NAME"] != "SWE-AF" || m["GIT_COMMITTER_NAME"] != "" {
+				t.Errorf("no author fields but identity variables changed: %v", m)
+			}
+		})
 	}
 }
 

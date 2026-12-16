@@ -9,6 +9,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 ### Added
 
 - The Go node can publish through a job's GitHub doors when a caller (WorkAF's factory) passes an optional `git_access` object: clone, push, pull requests, checks and review threads then go through those doors, with `GH_TOKEN` and `GITHUB_TOKEN` removed from every child process of that run. Only the CI fixer and PR resolver agents receive the job's credential; other agents and the repository's own build and test commands run without it, so in a door run a build step that fetches a private GitHub dependency fails. Runs without `git_access` are unchanged.
+- A job's `git_access` object accepts optional `author_name` and `author_email` fields, so a door run's commits carry the name of the person who started the job instead of the container's identity (`SWE-AF` or the deployment's org). An invalid pair is ignored and the run falls back to the container's identity.
 
 ### Fixed
 
