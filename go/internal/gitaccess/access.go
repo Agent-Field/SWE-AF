@@ -25,6 +25,12 @@ type Access struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Repo     string `json:"repo"`
+	// AuthorName and AuthorEmail, when both are set, author and commit the
+	// run's git commits as the person who started the job instead of the
+	// container's identity. Both are cleared together when either is invalid:
+	// a bad identity falls back to the container's, it never fails the run.
+	AuthorName  string `json:"author_name,omitempty"`
+	AuthorEmail string `json:"author_email,omitempty"`
 }
 
 // String prevents accidental formatting of the credential.
@@ -112,7 +118,21 @@ func Parse(raw any, repoURL string) (*Access, error) {
 	}
 	a.GitURL = strings.TrimRight(a.GitURL, "/") + "/"
 	a.APIURL = strings.TrimRight(a.APIURL, "/")
+	a.AuthorName, a.AuthorEmail = strings.TrimSpace(a.AuthorName), strings.TrimSpace(a.AuthorEmail)
+	if a.AuthorName != "" || a.AuthorEmail != "" {
+		if !validIdentity(a.AuthorName) || !validIdentity(a.AuthorEmail) || !strings.Contains(a.AuthorEmail, "@") {
+			a.AuthorName, a.AuthorEmail = "", ""
+		}
+	}
 	return &a, nil
+}
+
+const identityMaxLen = 200
+
+// validIdentity reports whether one author field can go into a git identity.
+// Parse calls it only when the pair is present, so empty is invalid here.
+func validIdentity(s string) bool {
+	return s != "" && len(s) <= identityMaxLen && !strings.ContainsAny(s, "\x00\r\n")
 }
 
 // Enter validates before work starts and removes the access from the handler's
@@ -294,6 +314,14 @@ func environment(ctx context.Context, env []string, credential bool) []string {
 	}
 	put("GIT_CONFIG_COUNT", strconv.Itoa(n))
 	put("GIT_TERMINAL_PROMPT", "0")
+	// The job person's identity replaces the container's (an image ENV such as
+	// GIT_AUTHOR_NAME="SWE-AF" included): git reads these before user.name.
+	if a.AuthorName != "" && a.AuthorEmail != "" {
+		put("GIT_AUTHOR_NAME", a.AuthorName)
+		put("GIT_AUTHOR_EMAIL", a.AuthorEmail)
+		put("GIT_COMMITTER_NAME", a.AuthorName)
+		put("GIT_COMMITTER_EMAIL", a.AuthorEmail)
+	}
 	if credential {
 		put("SWE_GIT_ORIGIN", u.Scheme+"://"+u.Host+"/")
 		put("SWE_GIT_PATH", strings.TrimPrefix(u.Path, "/"))

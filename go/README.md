@@ -209,7 +209,7 @@ organization's GitHub connection rather than a token on the node. The run then
 clones, pushes and calls the GitHub API only through those URLs, its child
 processes start without `GH_TOKEN` or `GITHUB_TOKEN`, and the credential is
 never written to git config, arguments, notes or results. It supports one
-repository per run. Without `git_access`, nothing changes.
+repository per run. The object also takes two optional fields, `author_name` and `author_email` (the job person's handle and `<handle>@users.noreply.github.com`): when both are present the run's commits are authored as that person instead of the container's identity, and an invalid pair is ignored rather than failing the run. Without `git_access`, nothing changes.
 
 Advanced knobs (HITL/approvals: `HAX_API_KEY`, `HAX_SDK_URL`, `HAX_SENDER_NAME`,
 `HAX_SENDER_KEY`, `AGENTFIELD_APPROVAL_USER_ID`; git identity for the resolve
