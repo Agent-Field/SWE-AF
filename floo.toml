@@ -1,0 +1,14 @@
+# Floo deploy config for the SWE-AF service, modeled on railway.toml.
+# Floo builds this repo from its Dockerfile and runs it as a production
+# service. The AgentField control plane and Postgres are separate Floo
+# services in the same project; see docs/deploy-floo.md for the full wiring.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "./Dockerfile"
+
+[deploy]
+startCommand = "python -m swe_af"
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

@@ -264,6 +264,10 @@ curl -X POST https://<control-plane>.up.railway.app/api/v1/execute/async/swe-pla
   -d '{"input": {"goal": "Add JWT auth", "repo_url": "https://github.com/user/my-repo"}}'
 ```
 
+### Deploy with Floo
+
+Deploy the same stack (SWE-AF + AgentField control plane + PostgreSQL) on [Floo](https://getfloo.com), the platform agents use to build and run production web apps. Connect your agent to the Floo MCP server (`https://api.getfloo.com/mcp`, `Authorization: Bearer` with your `FLOO_KEY`), and it creates the services, provisions managed Postgres, sets the secrets, and deploys from this repo's Dockerfile. `floo.toml` at the repo root mirrors `railway.toml`, and exactly **one** environment variable is required, an LLM provider key (`OPENROUTER_API_KEY` recommended, or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`). See the full guide: [docs/deploy-floo.md](docs/deploy-floo.md).
+
 ### 1. Requirements (local)
 
 - Python 3.12+
