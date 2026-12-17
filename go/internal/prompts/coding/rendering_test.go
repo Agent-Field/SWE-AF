@@ -151,3 +151,19 @@ func TestQAPromptRendersTestingGuidance(t *testing.T) {
 		t.Error("testing_guidance did not reach the QA prompt")
 	}
 }
+
+func TestCoderAndQASystemPromptsBoundCommandWaits(t *testing.T) {
+	for role, prompt := range map[string]string{"coder": CoderSystemPrompt, "qa": QASystemPrompt} {
+		for _, want := range []string{
+			"in the foreground",
+			"completion handle",
+			"with a finite deadline",
+			"Do not use `pgrep -f` to wait for a job",
+			"do not rerun work that already completed",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s system prompt missing %q", role, want)
+			}
+		}
+	}
+}

@@ -11,8 +11,8 @@ from __future__ import annotations
 from swe_af.execution.dag_executor import _split_child_issue_dicts
 from swe_af.execution.schemas import SplitIssueSpec
 from swe_af.prompts.code_reviewer import code_reviewer_task_prompt
-from swe_af.prompts.coder import coder_task_prompt
-from swe_af.prompts.qa import qa_task_prompt
+from swe_af.prompts.coder import SYSTEM_PROMPT as CODER_SYSTEM_PROMPT, coder_task_prompt
+from swe_af.prompts.qa import SYSTEM_PROMPT as QA_SYSTEM_PROMPT, qa_task_prompt
 
 
 class TestCoderPromptRendersPipelineFields:
@@ -116,6 +116,19 @@ class TestQAPromptRendersTestingGuidance:
 
         assert "Testing Guidance (from sprint planner)" in prompt
         assert guidance in prompt
+
+
+class TestCoderAndQASystemPromptsBoundCommandWaits:
+    def test_system_prompts_forbid_self_matching_pgrep_waits(self) -> None:
+        for role, prompt in (("coder", CODER_SYSTEM_PROMPT), ("qa", QA_SYSTEM_PROMPT)):
+            for phrase in (
+                "in the foreground",
+                "completion handle",
+                "with a finite deadline",
+                "Do not use `pgrep -f` to wait for a job",
+                "do not rerun work that already completed",
+            ):
+                assert phrase in prompt, f"{role} system prompt missing {phrase!r}"
 
 
 class TestSplitGuidanceInheritance:

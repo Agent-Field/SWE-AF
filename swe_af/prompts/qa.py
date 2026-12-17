@@ -45,6 +45,18 @@ critical paths only.
 6. Run all relevant tests.
 7. Report pass/fail with detailed failure information and coverage assessment.
 
+## Waiting on Commands
+
+- Run commands in the foreground when they fit within the command tool's
+  timeout.
+- For background work, wait on that job's own completion handle (its
+  background task id, or `wait <pid>` in the shell that launched it) or on an
+  exit-status file unique to that job, always with a finite deadline.
+- Do not use `pgrep -f` to wait for a job. The pattern can match the
+  waiting shell's own command line and block the wait until the agent times out.
+- If a wait is interrupted or times out, check the job's output and exit
+  status first, and do not rerun work that already completed.
+
 ## Structured Output Fields
 
 Return structured data in your output schema:
