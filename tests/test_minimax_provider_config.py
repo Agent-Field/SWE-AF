@@ -9,13 +9,14 @@ ROOT = Path(__file__).resolve().parent.parent
 OPENCODE_CONFIG = ROOT / "opencode.json"
 DOCKERFILES = (ROOT / "Dockerfile", ROOT / "go" / "Dockerfile")
 
-MODEL_IDS = ["MiniMax-M3.1-Flash", "MiniMax-M3"]
+MODEL_IDS = ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"]
 OPENAI_PROVIDERS = {
     "minimax-global-openai": "https://api.minimax.io/v1",
     "minimax-cn-openai": "https://api.minimaxi.com/v1",
 }
 ANTHROPIC_PROVIDER = "minimax-anthropic"
 MODEL_COSTS = {
+    "MiniMax-M4": {"input": 0.8, "output": 3.1, "cache_read": 0.05},
     "MiniMax-M3.1-Flash": {"input": 0.15, "output": 0.6, "cache_read": 0.015},
     "MiniMax-M3": {"input": 0.3, "output": 1.2, "cache_read": 0.06},
 }
@@ -84,7 +85,7 @@ def test_minimax_model_metadata_matches_target_config(
                 "name": model_id,
                 "attachment": True,
                 "reasoning": True,
-                "limit": {"context": 1000000, "output": 524288},
+                "limit": {"context": 1000000, "output": 262144 if model_id == "MiniMax-M4" else 524288},
                 "cost": MODEL_COSTS[model_id],
                 "modalities": {
                     "input": ["text", "image", "video"],
@@ -94,22 +95,23 @@ def test_minimax_model_metadata_matches_target_config(
 
 
 @pytest.mark.parametrize("provider_id", (*OPENAI_PROVIDERS, ANTHROPIC_PROVIDER))
-def test_flash_variants_cannot_disable_thinking(
-    opencode_config: dict[str, object], provider_id: str
+@pytest.mark.parametrize("model_id", ["MiniMax-M4", "MiniMax-M3.1-Flash"])
+def test_reasoning_variants_cannot_disable_thinking(
+    opencode_config: dict[str, object], provider_id: str, model_id: str
 ) -> None:
     models = opencode_config["provider"][provider_id]["models"]
-    flash = models["MiniMax-M3.1-Flash"]
+    model = models[model_id]
     effort_key = "effort" if provider_id == ANTHROPIC_PROVIDER else "reasoningEffort"
-    assert flash["options"] == {
+    assert model["options"] == {
         "thinking": {"type": "adaptive"},
         effort_key: "max",
     }
     # OpenCode merges generated M3 variants before removing disabled entries.
-    assert flash["variants"]["none"] == {"disabled": True}
-    assert flash["variants"]["thinking"] == {"disabled": True}
+    assert model["variants"]["none"] == {"disabled": True}
+    assert model["variants"]["thinking"] == {"disabled": True}
     active = {
         name: options
-        for name, options in flash["variants"].items()
+        for name, options in model["variants"].items()
         if not options.get("disabled")
     }
     assert list(active) == ["low", "medium", "high", "xhigh", "max"]

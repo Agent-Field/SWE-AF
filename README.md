@@ -446,15 +446,16 @@ With **only** a `CHEAPERINFERENCE_API_KEY` set (no `ANTHROPIC_API_KEY`, no other
 
 ### MiniMax direct providers
 
-The Docker images include direct MiniMax provider entries for both supported regions and API compatibility modes. Every entry lists `MiniMax-M3.1-Flash` first, followed by `MiniMax-M3`. Set the model explicitly with the environment variables below; existing runtime and per-role overrides still apply.
+The Docker images include direct MiniMax provider entries for both supported regions and API compatibility modes. All three provider entries offer `MiniMax-M4`, `MiniMax-M3.1-Flash`, and `MiniMax-M3`. Set the model explicitly with the environment variables below; existing runtime and per-role overrides still apply.
 
 | Region | OpenAI-compatible `open_code` model IDs | Anthropic-compatible `open_code` model IDs | Anthropic base URL |
 |---|---|---|---|
-| Global | `minimax-global-openai/MiniMax-M3.1-Flash`, `minimax-global-openai/MiniMax-M3` | `minimax-anthropic/MiniMax-M3.1-Flash`, `minimax-anthropic/MiniMax-M3` | `https://api.minimax.io/anthropic` |
-| China | `minimax-cn-openai/MiniMax-M3.1-Flash`, `minimax-cn-openai/MiniMax-M3` | `minimax-anthropic/MiniMax-M3.1-Flash`, `minimax-anthropic/MiniMax-M3` | `https://api.minimaxi.com/anthropic` |
+| Global | `minimax-global-openai/MiniMax-M4`, `minimax-global-openai/MiniMax-M3.1-Flash`, `minimax-global-openai/MiniMax-M3` | `minimax-anthropic/MiniMax-M4`, `minimax-anthropic/MiniMax-M3.1-Flash`, `minimax-anthropic/MiniMax-M3` | `https://api.minimax.io/anthropic` |
+| China | `minimax-cn-openai/MiniMax-M4`, `minimax-cn-openai/MiniMax-M3.1-Flash`, `minimax-cn-openai/MiniMax-M3` | `minimax-anthropic/MiniMax-M4`, `minimax-anthropic/MiniMax-M3.1-Flash`, `minimax-anthropic/MiniMax-M3` | `https://api.minimaxi.com/anthropic` |
 
 | Model | Context window | Maximum output | Input modalities | Thinking | Input / output / cache read per million tokens |
 |---|---:|---:|---|---|---|
+| `MiniMax-M4` | 1,000,000 | 262,144 | text, image, video | always adaptive | $0.80 / $3.10 / $0.05 |
 | `MiniMax-M3.1-Flash` | 1,000,000 | 524,288 | text, image, video | always adaptive | $0.15 / $0.60 / $0.015 |
 | `MiniMax-M3` | 1,000,000 | 524,288 | text, image, video | adaptive or disabled | $0.30 / $1.20 / $0.06 |
 
