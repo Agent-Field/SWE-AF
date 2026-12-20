@@ -242,7 +242,7 @@ func TestResolveRuntimeModels_HarnessModelScopedToOpenCode(t *testing.T) {
 
 	t.Setenv("SWE_CODEX_AUTH_MODE", "api_key")
 	got = mustResolve(t, "codex", nil)
-	if got["pm_model"] != "gpt-5.3-codex" {
+	if got["pm_model"] != "gpt-6.2-sol" {
 		t.Errorf("codex ignores HARNESS_MODEL = %q", got["pm_model"])
 	}
 
@@ -329,12 +329,12 @@ func TestResolveRuntimeModels_Errors(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestResolveRuntimeModels_Codex(t *testing.T) {
-	t.Run("api_key uses -codex model", func(t *testing.T) {
+	t.Run("api_key uses API default", func(t *testing.T) {
 		clearProviderEnv(t)
 		t.Setenv("SWE_CODEX_AUTH_MODE", "api_key")
 		got := mustResolve(t, "codex", nil)
 		for _, field := range AllModelFields {
-			if got[field] != "gpt-5.3-codex" {
+			if got[field] != "gpt-6.2-sol" {
 				t.Errorf("api_key: field %s = %q", field, got[field])
 			}
 		}
@@ -353,7 +353,7 @@ func TestResolveRuntimeModels_Codex(t *testing.T) {
 		clearProviderEnv(t)
 		t.Setenv("SWE_CODEX_AUTH_MODE", "auto")
 		t.Setenv("OPENAI_API_KEY", "sk-test")
-		if got := mustResolve(t, "codex", nil); got["coder_model"] != "gpt-5.3-codex" {
+		if got := mustResolve(t, "codex", nil); got["coder_model"] != "gpt-6.2-sol" {
 			t.Errorf("auto+key coder = %q", got["coder_model"])
 		}
 		t.Setenv("OPENAI_API_KEY", "")
@@ -759,7 +759,7 @@ func TestExecutionConfig_EnvRuntime(t *testing.T) {
 	if cfg.Runtime != "codex" || cfg.AIProvider() != "codex" {
 		t.Errorf("runtime=%q provider=%q", cfg.Runtime, cfg.AIProvider())
 	}
-	if cfg.CoderModel() != "gpt-5.3-codex" {
+	if cfg.CoderModel() != "gpt-6.2-sol" {
 		t.Errorf("coder = %q", cfg.CoderModel())
 	}
 }
@@ -894,7 +894,7 @@ func TestFastResolveModels(t *testing.T) {
 		t.Setenv("SWE_CODEX_AUTH_MODE", "api_key")
 		cfg, _ := LoadFastBuildConfig(map[string]any{"runtime": "codex"})
 		got, _ := FastResolveModels(cfg)
-		if got["coder_model"] != "gpt-5.3-codex" {
+		if got["coder_model"] != "gpt-6.2-sol" {
 			t.Errorf("codex coder = %q", got["coder_model"])
 		}
 	})
