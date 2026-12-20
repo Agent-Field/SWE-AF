@@ -496,20 +496,20 @@ class TestDefaultRuntimeFromEnv(unittest.TestCase):
 
 class TestCodexRuntimeConfig(unittest.TestCase):
     def test_codex_runtime_provider_and_defaults(self) -> None:
-        # API-key auth: the -codex models are available, so that's the default.
+        # API-key auth uses the OpenAI API default.
         with mock.patch.dict(os.environ, {"SWE_CODEX_AUTH_MODE": "api_key"}):
             cfg = BuildConfig(runtime="codex")
             self.assertEqual(cfg.ai_provider, "codex")
             resolved = cfg.resolved_models()
             for field in ALL_MODEL_FIELDS:
-                self.assertEqual(resolved[field], "gpt-5.3-codex")
+                self.assertEqual(resolved[field], "gpt-6.2-sol")
 
     def test_codex_execution_config_provider_and_defaults(self) -> None:
         with mock.patch.dict(os.environ, {"SWE_CODEX_AUTH_MODE": "api_key"}):
             cfg = ExecutionConfig(runtime="codex")
             self.assertEqual(cfg.ai_provider, "codex")
-            self.assertEqual(cfg.coder_model, "gpt-5.3-codex")
-            self.assertEqual(cfg.verifier_model, "gpt-5.3-codex")
+            self.assertEqual(cfg.coder_model, "gpt-6.2-sol")
+            self.assertEqual(cfg.verifier_model, "gpt-6.2-sol")
 
     def test_codex_chatgpt_auth_uses_non_codex_model(self) -> None:
         # ChatGPT-account auth: the -codex models 400, so the default must be a
@@ -523,12 +523,12 @@ class TestCodexRuntimeConfig(unittest.TestCase):
             self.assertEqual(ExecutionConfig(runtime="codex").coder_model, "gpt-5.5")
 
     def test_codex_auto_auth_follows_openai_api_key_presence(self) -> None:
-        # auto: API key present -> -codex; absent -> ChatGPT-compatible.
+        # auto: API key present -> API default; absent -> ChatGPT default.
         with mock.patch.dict(
             os.environ, {"SWE_CODEX_AUTH_MODE": "auto", "OPENAI_API_KEY": "sk-test"}
         ):
             self.assertEqual(
-                ExecutionConfig(runtime="codex").coder_model, "gpt-5.3-codex"
+                ExecutionConfig(runtime="codex").coder_model, "gpt-6.2-sol"
             )
         with mock.patch.dict(
             os.environ, {"SWE_CODEX_AUTH_MODE": "auto", "OPENAI_API_KEY": ""}
@@ -673,7 +673,7 @@ class TestDefaultModelFromEnv(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             resolved = resolve_runtime_models(runtime="codex", models=None)
             for field in ALL_MODEL_FIELDS:
-                self.assertEqual(resolved[field], "gpt-5.3-codex")
+                self.assertEqual(resolved[field], "gpt-6.2-sol")
 
     def test_swe_default_model_still_applies_on_claude_code(self) -> None:
         # Only HARNESS_MODEL is runtime-scoped — the deployer-intent vars
