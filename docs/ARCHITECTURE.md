@@ -443,7 +443,7 @@ Runtime defaults:
 | `aforge` | `openrouter/deepseek/deepseek-v4-flash-0731` | auto-selected with a nonblank OpenRouter key and no runtime override |
 | `claude_code` | `sonnet` | `qa_synthesizer=haiku` |
 | `open_code` | `openrouter/deepseek/deepseek-v4-flash-0731` | none |
-| `codex` | `gpt-5.3-codex` | none |
+| `codex` | `gpt-6.2-sol` (API key) / `gpt-5.5` (ChatGPT account) | none |
 | `command_code` | blank (CLI default) | Python only, explicit opt-in |
 
 The QA synthesizer uses the same runtime harness and credentials as the coding
