@@ -365,10 +365,7 @@ curl -X POST http://localhost:8080/api/v1/execute/async/swe-planner.build \
     "goal": "Add JWT auth",
     "repo_url": "https://github.com/user/my-project",
     "config": {
-      "runtime": "codex",
-      "models": {
-        "default": "gpt-5.3-codex"
-      }
+      "runtime": "codex"
     }
   }
 }
@@ -383,10 +380,7 @@ curl -X POST http://localhost:8080/api/v1/execute/async/swe-fast.build \
     "goal": "Add a focused bug fix",
     "repo_url": "https://github.com/user/my-project",
     "config": {
-      "runtime": "codex",
-      "models": {
-        "default": "gpt-5.3-codex"
-      }
+      "runtime": "codex"
     }
   }
 }
@@ -973,10 +967,7 @@ Codex:
 
 ```json
 {
-  "runtime": "codex",
-  "models": {
-    "default": "gpt-5.3-codex"
-  }
+  "runtime": "codex"
 }
 ```
 

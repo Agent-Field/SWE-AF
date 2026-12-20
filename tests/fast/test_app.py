@@ -508,10 +508,10 @@ def test_fast_build_config_accepts_codex_runtime(monkeypatch) -> None:
     monkeypatch.setenv("SWE_CODEX_AUTH_MODE", "api_key")
     cfg = FastBuildConfig(runtime="codex")
     resolved = fast_resolve_models(cfg)
-    assert resolved["pm_model"] == "gpt-5.3-codex"
-    assert resolved["coder_model"] == "gpt-5.3-codex"
-    assert resolved["verifier_model"] == "gpt-5.3-codex"
-    assert resolved["git_model"] == "gpt-5.3-codex"
+    assert resolved["pm_model"] == "gpt-6.2-sol"
+    assert resolved["coder_model"] == "gpt-6.2-sol"
+    assert resolved["verifier_model"] == "gpt-6.2-sol"
+    assert resolved["git_model"] == "gpt-6.2-sol"
 
 
 def test_fast_codex_chatgpt_auth_uses_non_codex_model(monkeypatch) -> None:
