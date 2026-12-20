@@ -44,7 +44,7 @@ func TestModelTiers_NoTierEnvsUnchanged(t *testing.T) {
 		{"aforge base defaults", "aforge", nil,
 			func(string) string { return openCodeBaseModel }},
 		{"codex base defaults", "codex", map[string]string{"SWE_CODEX_AUTH_MODE": "api_key"},
-			func(string) string { return "gpt-5.3-codex" }},
+			func(string) string { return "gpt-6.2-sol" }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
