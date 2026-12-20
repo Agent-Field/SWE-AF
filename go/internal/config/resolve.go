@@ -128,7 +128,7 @@ var tierModelEnvVars = map[string]string{
 
 const (
 	// Codex model defaults are auth-mode dependent (see codexDefaultModel).
-	codexAPIKeyModel  = "gpt-5.3-codex" // OpenAI API-key auth (api_key mode)
+	codexAPIKeyModel  = "gpt-6.2-sol" // OpenAI API-key auth (api_key mode)
 	codexChatGPTModel = "gpt-5.5"       // ChatGPT-account auth (-codex blocked)
 
 	// Default model for the OpenRouter-backed runtimes (aforge, open_code) —
