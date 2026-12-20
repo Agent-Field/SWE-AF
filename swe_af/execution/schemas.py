@@ -609,7 +609,7 @@ _LEGACY_TOP_LEVEL_EQUIVALENTS: dict[str, str] = {
 # HTTP 400 "not supported when using Codex with a ChatGPT account" under
 # ChatGPT-account login, which fails in ~3s and (pre-fix) cascaded into an empty
 # build. So the base default is chosen by ``_codex_default_model()`` below.
-_CODEX_API_KEY_MODEL = "gpt-5.3-codex"   # OpenAI API-key auth (api_key mode)
+_CODEX_API_KEY_MODEL = "gpt-6.2-sol"   # OpenAI API-key auth (api_key mode)
 _CODEX_CHATGPT_MODEL = "gpt-5.5"         # ChatGPT-account auth (-codex blocked)
 
 # Default model for the open_code runtime — both the auto-selected OpenRouter
