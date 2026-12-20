@@ -528,7 +528,7 @@ func TestGitOperations_DefaultModelAndProvider(t *testing.T) {
 				{"explicit claude", "aforge", "claude", "", "claude-code", "sonnet", false},
 				{"mixed keys explicit claude", "", "claude", "", "claude-code", "sonnet", true},
 				{"explicit opencode", "aforge", "opencode", "", "opencode", "openrouter/deepseek/deepseek-v4-flash-0731", false},
-				{"explicit codex", "aforge", "codex", "", "codex", "gpt-5.3-codex", false},
+				{"explicit codex", "aforge", "codex", "", "codex", "gpt-6.2-sol", false},
 				{"caller model", "aforge", "claude", "caller-model", "claude-code", "caller-model", false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
