@@ -69,7 +69,7 @@ class TestNoTierEnvsUnchanged:
         monkeypatch.setenv("SWE_CODEX_AUTH_MODE", "api_key")
         resolved = resolve_runtime_models(runtime="codex", models=None)
         for field in ALL_MODEL_FIELDS:
-            assert resolved[field] == "gpt-5.3-codex"
+            assert resolved[field] == "gpt-6.2-sol"
 
 
 class TestTierEnvApplication:
