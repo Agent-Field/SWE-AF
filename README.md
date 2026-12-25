@@ -444,6 +444,14 @@ With **only** a `CHEAPERINFERENCE_API_KEY` set (no `ANTHROPIC_API_KEY`, no other
 
 > Docker and Railway deployments using Cheaper Inference must set `HARNESS_MODEL=cheaperinference/gpt-5.4-mini` (or another `cheaperinference/...` id) in the environment. The image bakes an `openrouter/...` value that the `open_code` model cascade reads after the auto default and would otherwise override it. `SWE_DEFAULT_MODEL` pins every role model but does not feed OpenCode's `small_model`; set `HARNESS_MODEL` for that path (setting both is fine).
 
+For TrustedRouter with `open_code`, set `TRUSTEDROUTER_API_KEY` (keys at [trustedrouter.com/console/api-keys](https://trustedrouter.com/console/api-keys?utm_source=swe-af)) and use `trustedrouter/<provider>/<model>` (for example `trustedrouter/z-ai/glm-5.3`). TrustedRouter is an OpenAI-compatible gateway serving the standard `<provider>/<model>` ids. The image declares a set of flagship models, and OpenCode resolves the rest of the `trustedrouter` provider from [models.dev](https://models.dev); the full list is at [api.trustedrouter.com/v1/models](https://api.trustedrouter.com/v1/models):
+
+```bash
+SWE_DEFAULT_MODEL=trustedrouter/z-ai/glm-5.3
+```
+
+With **only** a `TRUSTEDROUTER_API_KEY` set (no `ANTHROPIC_API_KEY`, no other gateway key, no `SWE_DEFAULT_RUNTIME`), the main paths auto-select `open_code` and default to `trustedrouter/deepseek/deepseek-v4-flash-0731`, following the same rules as Infron above (including the fast mode note and the `HARNESS_MODEL` requirement in Docker and Railway). Any gateway key already configured keeps precedence.
+
 ### MiniMax direct providers
 
 The Docker images include direct MiniMax provider entries for both supported regions and API compatibility modes. Every entry lists `MiniMax-M3.1-Flash` first, followed by `MiniMax-M3`. Set the model explicitly with the environment variables below; existing runtime and per-role overrides still apply.
@@ -924,7 +932,7 @@ Pass `config` to `build` or `execute`. Full schema: [`swe_af/execution/schemas.p
 
 | Key                       | Default         | Description                                           |
 | ------------------------- | --------------- | ----------------------------------------------------- |
-| `runtime`                 | auto | Model runtime: `"aforge"`, `"claude_code"`, `"open_code"`, `"codex"`, or `"command_code"` (Python only, explicit opt-in). With OpenRouter available the default is `"aforge"`; with only Infron, Runcrate or Cheaper Inference it is `"open_code"` on the main path; otherwise it is `"claude_code"`. `SWE_DEFAULT_RUNTIME` overrides it deployment-wide; request `runtime` wins over that. |
+| `runtime`                 | auto | Model runtime: `"aforge"`, `"claude_code"`, `"open_code"`, `"codex"`, or `"command_code"` (Python only, explicit opt-in). With OpenRouter available the default is `"aforge"`; with only Infron, Runcrate, Cheaper Inference or TrustedRouter it is `"open_code"` on the main path; otherwise it is `"claude_code"`. `SWE_DEFAULT_RUNTIME` overrides it deployment-wide; request `runtime` wins over that. |
 | `models`                  | `null`          | Flat role-model map (`default` + role keys below). Without a caller-supplied value, the `SWE_DEFAULT_MODEL` env var is used as the default for all roles — set it on the deployment to pin a model without code changes. Caller `models.default` or per-role keys still win. |
 | `max_coding_iterations`   | `5`             | Inner-loop retry budget                               |
 | `max_advisor_invocations` | `2`             | Middle-loop advisor budget                            |

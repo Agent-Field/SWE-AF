@@ -16,6 +16,7 @@ from swe_af.execution.schemas import (
     _INFRON_AUTO_DEFAULT_MODEL,
     _OPENROUTER_AUTO_DEFAULT_MODEL,
     _RUNCRATE_AUTO_DEFAULT_MODEL,
+    _TRUSTEDROUTER_AUTO_DEFAULT_MODEL,
     _default_planning_model,
     _default_runtime,
     resolve_runtime_models,
@@ -29,6 +30,7 @@ _PROVIDER_ENV_KEYS = (
     "INFRON_API_KEY",
     "RUNCRATE_API_KEY",
     "CHEAPERINFERENCE_API_KEY",
+    "TRUSTEDROUTER_API_KEY",
     "SWE_DEFAULT_RUNTIME",
     "SWE_DEFAULT_MODEL",
     "AI_MODEL",
@@ -360,6 +362,72 @@ class TestCheaperInferenceAutoSelection(unittest.TestCase):
             self.assertEqual(cfg.runtime, "open_code")
             resolved = cfg.resolved_models()
         self.assertEqual(resolved["coder_model"], "cheaperinference/gpt-5.4-mini")
+
+
+class TestTrustedRouterAutoSelection(unittest.TestCase):
+    """The TrustedRouter gateway follows the same auto-selection path as Infron:
+    with only a TRUSTEDROUTER_API_KEY present, SWE-AF picks open_code and the
+    TrustedRouter default model. A gateway key already configured keeps
+    precedence."""
+
+    def test_trustedrouter_only_auto_selects_open_code(self) -> None:
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test"):
+            self.assertEqual(_default_runtime(), "open_code")
+
+    def test_anthropic_key_keeps_claude_code(self) -> None:
+        with _provider_env(ANTHROPIC_API_KEY="sk-ant", TRUSTEDROUTER_API_KEY="tr-test"):
+            self.assertEqual(_default_runtime(), "claude_code")
+
+    def test_explicit_runtime_overrides_autoselect(self) -> None:
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test", SWE_DEFAULT_RUNTIME="claude_code"):
+            self.assertEqual(_default_runtime(), "claude_code")
+
+    def test_auto_trustedrouter_defaults_to_deepseek(self) -> None:
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test"):
+            resolved = resolve_runtime_models(runtime="open_code", models=None)
+        for field in ALL_MODEL_FIELDS:
+            self.assertEqual(
+                resolved[field], "trustedrouter/deepseek/deepseek-v4-flash-0731"
+            )
+
+    def test_existing_gateway_keys_keep_precedence(self) -> None:
+        # Adding a TrustedRouter key alongside an existing gateway key must not
+        # reroute anything.
+        for key, runtime, model in (
+            ("OPENROUTER_API_KEY", "aforge", _OPENROUTER_AUTO_DEFAULT_MODEL),
+            ("INFRON_API_KEY", "open_code", _INFRON_AUTO_DEFAULT_MODEL),
+            ("RUNCRATE_API_KEY", "open_code", _RUNCRATE_AUTO_DEFAULT_MODEL),
+            ("CHEAPERINFERENCE_API_KEY", "open_code", _CHEAPERINFERENCE_AUTO_DEFAULT_MODEL),
+        ):
+            with self.subTest(key=key), _provider_env(
+                **{key: "test-key"}, TRUSTEDROUTER_API_KEY="tr-test"
+            ):
+                self.assertEqual(_default_runtime(), runtime)
+                resolved = resolve_runtime_models(runtime="open_code", models=None)
+                self.assertEqual(_default_planning_model(), model)
+                for field in ALL_MODEL_FIELDS:
+                    self.assertEqual(resolved[field], model)
+
+    def test_harness_model_overrides_trustedrouter_auto_default(self) -> None:
+        pinned = "trustedrouter/z-ai/glm-5.3"
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test", HARNESS_MODEL=pinned):
+            resolved = resolve_runtime_models(runtime="open_code", models=None)
+        for field in ALL_MODEL_FIELDS:
+            self.assertEqual(resolved[field], pinned)
+
+    def test_swe_default_model_overrides_auto(self) -> None:
+        pinned = "trustedrouter/moonshotai/kimi-k3"
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test", SWE_DEFAULT_MODEL=pinned):
+            resolved = resolve_runtime_models(runtime="open_code", models=None)
+        for field in ALL_MODEL_FIELDS:
+            self.assertEqual(resolved[field], pinned)
+
+    def test_build_config_auto_trustedrouter_end_to_end(self) -> None:
+        with _provider_env(TRUSTEDROUTER_API_KEY="tr-test"):
+            cfg = BuildConfig()
+            self.assertEqual(cfg.runtime, "open_code")
+            resolved = cfg.resolved_models()
+        self.assertEqual(resolved["coder_model"], _TRUSTEDROUTER_AUTO_DEFAULT_MODEL)
 
 
 class TestOpenRouterAutoSelection(unittest.TestCase):
