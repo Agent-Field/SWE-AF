@@ -328,6 +328,64 @@
           "name": "GLM-5.3"
         }
       }
+    },
+    "trustedrouter": {
+      "name": "TrustedRouter",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "apiKey": "{env:TRUSTEDROUTER_API_KEY}",
+        "baseURL": "https://api.trustedrouter.com/v1",
+        "headers": {
+          "X-Title": "SWE-AF"
+        }
+      },
+      "models": {
+        "anthropic/claude-opus-5.6": {
+          "name": "Claude Opus 5.6"
+        },
+        "anthropic/claude-sonnet-5.6": {
+          "name": "Claude Sonnet 5.6"
+        },
+        "openai/gpt-6.2-sol": {
+          "name": "GPT-6.2 Sol"
+        },
+        "openai/gpt-oss-120b": {
+          "name": "gpt-oss 120B"
+        },
+        "google/gemini-4-argon": {
+          "name": "Gemini 4 Argon"
+        },
+        "google/gemini-3.8-flash": {
+          "name": "Gemini 3.8 Flash"
+        },
+        "x-ai/grok-4.7": {
+          "name": "Grok 4.7"
+        },
+        "deepseek/deepseek-v4-flash-0731": {
+          "name": "DeepSeek V4 Flash 0731"
+        },
+        "deepseek/deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash"
+        },
+        "qwen/qwen4-max": {
+          "name": "Qwen4 Max"
+        },
+        "moonshotai/kimi-k3": {
+          "name": "Kimi K3"
+        },
+        "z-ai/glm-5.3": {
+          "name": "GLM-5.3"
+        },
+        "mistralai/mistral-large-4": {
+          "name": "Mistral Large 4"
+        },
+        "meta/muse-spark-1.3": {
+          "name": "Muse Spark 1.3"
+        },
+        "minimax/minimax-m4": {
+          "name": "MiniMax M4"
+        }
+      }
     }
   }
 }

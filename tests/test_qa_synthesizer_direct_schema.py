@@ -103,6 +103,7 @@ def clean_model_env(monkeypatch):
         "INFRON_API_KEY",
         "RUNCRATE_API_KEY",
         "CHEAPERINFERENCE_API_KEY",
+        "TRUSTEDROUTER_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SWE_CODEX_AUTH_MODE", "api_key")
@@ -172,6 +173,13 @@ def clean_model_env(monkeypatch):
             {"CHEAPERINFERENCE_API_KEY": "test-key"},
             "opencode",
             "cheaperinference/gpt-5.4-mini",
+        ),
+        (
+            "open_code",
+            None,
+            {"TRUSTEDROUTER_API_KEY": "test-key"},
+            "opencode",
+            "trustedrouter/deepseek/deepseek-v4-flash-0731",
         ),
         (
             "claude_code",

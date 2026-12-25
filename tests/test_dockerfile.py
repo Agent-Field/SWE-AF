@@ -140,6 +140,19 @@ class TestOpenCodeProviders:
         # Cheaper Inference serves bare model ids (one level).
         assert "gpt-5.4-mini" in models
 
+    def test_trustedrouter_provider_is_openai_compatible(self, opencode_config: dict) -> None:
+        trustedrouter = opencode_config["provider"]["trustedrouter"]
+        assert trustedrouter["npm"] == "@ai-sdk/openai-compatible"
+        assert trustedrouter["options"]["baseURL"] == "https://api.trustedrouter.com/v1"
+        assert trustedrouter["options"]["apiKey"] == "{env:TRUSTEDROUTER_API_KEY}"
+        assert trustedrouter["options"]["headers"] == {"X-Title": "SWE-AF"}
+
+    def test_trustedrouter_declares_default_model(self, opencode_config: dict) -> None:
+        """The auto default (trustedrouter/<id>) must resolve in OpenCode even when
+        models.dev cannot be reached, so its id has to be listed explicitly."""
+        models = opencode_config["provider"]["trustedrouter"]["models"]
+        assert "deepseek/deepseek-v4-flash-0731" in models
+
 
 def test_docker_requirements_pin_cryptography_below_sigill_version() -> None:
     """Docker image should avoid cryptography 48 SIGILL on Linux/aarch64."""

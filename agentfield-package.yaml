@@ -55,6 +55,10 @@ user_environment:
           description: Cheaper Inference API key (OpenAI-compatible gateway, bare model ids)
           type: secret
           scope: global
+        - name: TRUSTEDROUTER_API_KEY
+          description: TrustedRouter API key (OpenAI-compatible gateway, standard <provider>/<model> ids)
+          type: secret
+          scope: global
   optional:
     # `gh`/`git` read this token for authentication (see prompts/github_pr.py).
     # Optional so an LLM key is the only secret needed to get started: builds
